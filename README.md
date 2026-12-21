@@ -4,6 +4,8 @@ No server, account, telemetry, or package install is needed to open the launcher
 
 ## Quick install
 
+**Already have a customized or private Elysium?** The commands below install a separate public copy. They do not import personal settings, Work nodes, private themes or artwork, or browser history. Keep opening your existing `Elysium.html` at its original path in the same browser profile. Use **Check for updates** in that install for compatible updates; export/import tabs only if you intend to move the tab layout to another install.
+
 These commands download the current public GitHub build. No ZIP to download
 first. They create `Elysium-TV` under your home folder, start the launcher,
 and will not overwrite an existing install. Use the in-app updater instead
