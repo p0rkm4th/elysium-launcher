@@ -1,0 +1,329 @@
+"""Elysium's opt-in, local updater. No elevated rights or browser profile access."""
+import argparse
+import hashlib
+import html
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import tempfile
+import time
+import zipfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from secrets import token_urlsafe, compare_digest
+from threading import Thread
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request, HTTPRedirectHandler, build_opener
+
+REPO = "p0rkm4th/elysium-launcher"
+BASE_VERSION = 34
+PORTS = {"public": 17656, "private": 17657}
+LIMIT = 20 * 1024 * 1024
+SHARED = frozenset(("fit26.js", "glance-palette.js", "rom-search.js", "icons/brands/flashpoint.svg",
+    "Results/helper.js", "Results/history-core.js", "Results/history-page.js",
+    "Results/history-view.js", "Results/history.css", "Results/history.html",
+    "Results/launcher-history.js", "Results/netflix-history.js", "Results/rom-search.js",
+    "Results/youtube-history.js"))
+FILES = {
+    "private": SHARED,
+    "public": SHARED | frozenset(("Elysium.html", "glass26.css", "launcher.css", "launcher.js",
+        "party27.js", "play-search-ui.js", "profiles.js",
+        "Results/results.js", "Results/start.css")),
+}
+ASSETS = {k: "elysium-" + ("private-compatible" if k == "private" else k) + "-update.zip" for k in FILES}
+
+
+class Redirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urlsplit(newurl)
+        if u.scheme != "https" or u.netloc not in ("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"):
+            raise ValueError("Unexpected download host.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url, limit):
+    req = Request(url, headers={"User-Agent": "Elysium-Desktop-Updater"})
+    with build_opener(Redirects()).open(req, timeout=12) as response:
+        result = response.read(limit + 1)
+    if len(result) > limit:
+        raise ValueError("Download is larger than the allowed size.")
+    return result
+
+
+def latest(channel):
+    release = json.loads(fetch("https://api.github.com/repos/" + REPO + "/releases/latest", 1024 * 1024))
+    tag = release.get("tag_name", "")
+    if not re.fullmatch(r"v[1-9][0-9]{0,5}", tag) or release.get("draft") or release.get("prerelease"):
+        raise ValueError("No stable Elysium release was found.")
+    matches = [a for a in release.get("assets", []) if a.get("name") == ASSETS[channel] and a.get("state") == "uploaded"]
+    if len(matches) != 1:
+        return int(tag[1:]), None
+    asset = matches[0]
+    url = f"https://github.com/{REPO}/releases/download/{tag}/{ASSETS[channel]}"
+    digest = asset.get("digest") or ""
+    size = asset.get("size")
+    if asset.get("browser_download_url") != url or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest) or type(size) is not int or not 0 < size <= LIMIT:
+        raise ValueError("The release asset is missing trusted download metadata.")
+    return int(tag[1:]), (url, digest[7:], size)
+
+
+def payload(data, channel, version):
+    if len(data) > LIMIT:
+        raise ValueError("Update archive is too large.")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        infos = archive.infolist()
+        names = [i.filename for i in infos]
+        if len(names) != len(set(names)) or "update.json" not in names or len(names) < 2:
+            raise ValueError("Invalid update archive.")
+        if set(names) - (FILES[channel] | {"update.json"}):
+            raise ValueError("Archive contains files outside the updater's allowlist.")
+        if sum(i.file_size for i in infos) > LIMIT or any(stat.S_IFMT(i.external_attr >> 16) not in (0, stat.S_IFREG) for i in infos):
+            raise ValueError("Invalid update archive entries.")
+        if json.loads(archive.read("update.json")) != {"version": version, "channel": channel}:
+            raise ValueError("The update does not match this edition or release.")
+        return {n: archive.read(n) for n in names if n != "update.json"}
+
+
+def regular(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular app file: " + path.name)
+    return path
+
+
+def atomic(path, contents):
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".elysium-", delete=False) as out:
+        tmp = Path(out.name)
+        try:
+            out.write(contents)
+            out.flush()
+            os.fsync(out.fileno())
+        except BaseException:
+            out.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+class Install:
+    def __init__(self, root, channel):
+        self.root = root.resolve()
+        self.app = self.root if (self.root / "Elysium.html").is_file() else self.root / "Elysium"
+        self.channel = channel
+        self.state = self.root / ".elysium-update"
+        regular(self.app / "Elysium.html")
+        self.directory(self.app)
+        self.state.mkdir(exist_ok=True)
+        self.directory(self.state)
+
+    @staticmethod
+    def directory(path):
+        # Reject links and Windows junctions instead of touching files outside this install.
+        s = path.lstat()
+        if not stat.S_ISDIR(s.st_mode) or getattr(s, "st_file_attributes", 0) & 0x400:
+            raise ValueError("Expected an ordinary install directory.")
+        return path
+
+    def dest(self, name):
+        if name not in FILES[self.channel]:
+            raise ValueError("Update path is not allowed.")
+        path = self.app
+        parts = name.split("/")
+        for part in parts[:-1]:
+            path = self.directory(path / part)
+        return regular(path / parts[-1])
+
+    @property
+    def version(self):
+        p = self.state / "version"
+        return int(regular(p).read_text()) if p.exists() else BASE_VERSION
+
+    def restore(self, folder):
+        self.directory(folder)
+        record = json.loads(regular(folder / "backup.json").read_text())
+        if record["channel"] != self.channel:
+            raise ValueError("The rollback is for a different edition.")
+        for i, name in enumerate(record["files"]):
+            atomic(self.dest(name), regular(folder / str(i)).read_bytes())
+        atomic(self.state / "version", str(record["version"]).encode())
+
+    def recover(self):
+        folder = self.state / "pending"
+        if folder.exists():
+            self.restore(folder)
+            shutil.rmtree(folder)
+
+    def apply(self, data, version):
+        if version <= self.version:
+            raise ValueError("Elysium is already on that version or newer.")
+        files = payload(data, self.channel, version)
+        originals = {n: self.dest(n).read_bytes() for n in files}
+        with tempfile.TemporaryDirectory(dir=self.state) as tmp:
+            staging = Path(tmp) / "backup"
+            staging.mkdir()
+            for i, original in enumerate(originals.values()):
+                atomic(staging / str(i), original)
+            atomic(staging / "backup.json", json.dumps({"version": self.version, "channel": self.channel,
+                      "files": list(files)}).encode())
+            pending = self.state / "pending"
+            os.rename(staging, pending)
+            try:
+                for name, content in files.items():
+                    atomic(self.dest(name), content)
+                atomic(self.state / "version", str(version).encode())
+                last = self.state / "last"
+                if last.exists():
+                    shutil.rmtree(self.directory(last))
+                os.rename(pending, last)
+            except BaseException:
+                self.recover()
+                raise
+
+    def rollback(self):
+        last = self.state / "last"
+        if not last.exists():
+            return False
+        os.rename(self.directory(last), self.state / "pending")
+        self.recover()
+        return True
+
+
+def serve(root, channel):
+    port = PORTS[channel]
+    origin = f"http://127.0.0.1:{port}"
+    nonce = token_urlsafe(32)
+    install = None
+    chosen = None
+    play_job = None
+    play_lines = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def page(self, message="", action=None, code=200, play=False):
+            form = lambda cmd, label: (f'<form method="post" action="/{cmd}"><input type="hidden" name="token" value="{nonce}">'
+                                       f'<button type="submit">{label}</button></form>')
+            main = form(*action) if action else form("check", "Check GitHub for updates")
+            undo = form("rollback", "Restore previous version") if (install.state / "last").is_dir() else ""
+            if play:
+                active = play_job is not None and play_job.is_alive()
+                main = ('<p><a href="/play">Refresh setup status</a></p>' if active else
+                        form("play-install", "Install and link Play apps"))
+                main += '<p>Uses WinGet on Windows or Flathub on Linux. Package installers may request permission. Existing browser data and Work settings are not modified.</p>'
+                main += "<ul>" + "".join("<li>" + html.escape(i) + "</li>" for i in list(play_lines)) + "</ul>"
+                main += '<p><a href="https://flashpointarchive.org/downloads" target="_blank" rel="noreferrer">Official Flashpoint installer</a> · <a href="https://docs.libretro.com/guides/navigating/" target="_blank" rel="noreferrer">RetroArch homebrew and free content</a></p>'
+                undo = ""
+            label = "Private edition (shared components only)" if channel == "private" else "Public edition"
+            body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+                    '<title>Elysium Updates</title><style>body{background:#0c1421;color:#eef7ff;font:18px system-ui;'
+                    'max-width:44rem;margin:8vh auto;padding:0 1rem}p{overflow-wrap:anywhere}button{background:#193347;'
+                    'color:inherit;border:1px solid #82b5d0;border-radius:12px;padding:.7em 1em;margin:.45em 0;'
+                    'font:inherit}button:focus{outline:3px solid #a6e2ff}a{color:#a6e2ff}</style>'
+                    f'<main><h1>{"Elysium Play Setup" if play else "Elysium Updates"}</h1><p>{label} · v{install.version}</p>'
+                    f'<p>Install: {html.escape(str(install.root))}</p>'
+                    f'<p role="status">{html.escape(message)}</p>{main}{undo}'
+                    '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p></main>').encode()
+            self.send_response(code)
+            for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
+                         ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+                         ("Referrer-Policy", "same-origin"), ("Content-Security-Policy",
+                          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def good_host(self):
+            return self.headers.get("Host") == f"127.0.0.1:{port}"
+
+        def do_GET(self):
+            if not self.good_host() or self.path not in ("/", "/play"):
+                self.send_error(404)
+                return
+            self.page(play=self.path == "/play")
+
+        def do_POST(self):
+            nonlocal chosen, play_job
+            if not self.good_host() or self.headers.get("Origin") != origin:
+                self.send_error(403)
+                return
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n < 512:
+                    raise ValueError()
+                token = parse_qs(self.rfile.read(n).decode(), max_num_fields=2).get("token", [""])[0]
+                if not compare_digest(token.encode(), nonce.encode()):
+                    raise ValueError()
+            except (ValueError, UnicodeError):
+                self.send_error(403)
+                return
+            try:
+                if self.path == "/play-install":
+                    if play_job is None or not play_job.is_alive():
+                        import play_setup
+                        play_lines.clear()
+                        play_job = Thread(target=play_setup.setup, args=(install, play_lines.append), daemon=True)
+                        play_job.start()
+                    self.page("Package setup started. You can keep using Elysium.", play=True)
+                elif self.path == "/check":
+                    chosen = None
+                    version, asset = latest(channel)
+                    if version <= install.version:
+                        self.page("You’re up to date.")
+                    elif not asset:
+                        self.page("No compatible update was published for this edition.")
+                    else:
+                        chosen = (version, asset)
+                        self.page(f"Version {version} is ready. Close Elysium on your other tabs before installing.",
+                                  ("apply", f"Install v{version}"))
+                elif self.path == "/apply" and chosen:
+                    version, (url, digest, size) = chosen
+                    chosen = None
+                    data = fetch(url, size)
+                    if len(data) != size or not compare_digest(hashlib.sha256(data).hexdigest(), digest):
+                        raise ValueError("Update download could not be verified.")
+                    install.apply(data, version)
+                    self.page(f"Installed v{version}. Reload Elysium to use it.")
+                elif self.path == "/rollback":
+                    chosen = None
+                    self.page("Restored the prior app files. Reload Elysium." if install.rollback() else "No previous version is available.")
+                else:
+                    self.send_error(404)
+            except HTTPError as err:
+                self.page("No GitHub release is available yet." if err.code == 404 else f"GitHub returned HTTP {err.code}. No update installed.")
+            except (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile) as err:
+                self.page("Update stopped. " + str(err))
+
+    class Server(HTTPServer):
+        def get_request(self):
+            sock, addr = super().get_request()
+            sock.settimeout(5)
+            return sock, addr
+
+    if os.name == "nt":
+        # Winsock does not use SO_REUSEADDR with POSIX's exclusive bind semantics.
+        Server.allow_reuse_address = False
+    with Server(("127.0.0.1", port), Handler) as server:
+        install = Install(root, channel)
+        install.recover()
+        server.timeout = 1
+        until = time.monotonic() + 60 * 60
+        while time.monotonic() < until or (play_job is not None and play_job.is_alive()):
+            server.handle_request()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--channel", choices=PORTS, default="public")
+    args = parser.parse_args()
+    serve(Path(__file__).resolve().parent, args.channel)
+
+
+if __name__ == "__main__":
+    main()

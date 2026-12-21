@@ -1,0 +1,72 @@
+{
+  "manifest_version": 3,
+  "name": "Elysium Helper",
+  "version": "4.4",
+  "description": "Device-local playback history and TV-sized search for Elysium.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.google.com/search*",
+        "https://yandex.com/search*"
+      ],
+      "include_globs": [
+        "*elysium=results*"
+      ],
+      "js": [
+        "rom-search.js",
+        "results.js"
+      ],
+      "run_at": "document_start",
+      "css": [
+        "start.css"
+      ]
+    },
+    {
+      "matches": [
+        "file:///*"
+      ],
+      "include_globs": [
+        "*/Elysium/Elysium.html",
+        "*/Elysium/Elysium.html?*",
+        "*/Elysium/Elysium.html#*"
+      ],
+      "js": [
+        "history-view.js",
+        "launcher-history.js"
+      ],
+      "css": [
+        "history.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "youtube-history.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "helper.js"
+  },
+  "permissions": [
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*"
+  ],
+  "action": {
+    "default_title": "Elysium Helper",
+    "default_popup": "history.html"
+  },
+  "optional_host_permissions": [
+    "https://www.netflix.com/*",
+    "https://www.hulu.com/*",
+    "https://www.amazon.com/*",
+    "https://www.primevideo.com/*"
+  ]
+}

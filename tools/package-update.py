@@ -1,0 +1,34 @@
+"""Build a curated GitHub Release ZIP; never package a full private checkout."""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from elysium_update import ASSETS, BASE_VERSION, FILES, LIMIT, payload, regular
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("channel", choices=FILES)
+parser.add_argument("version", type=int)
+parser.add_argument("out", type=Path, help="An existing output directory")
+parser.add_argument("files", nargs="+", help="Explicit app-relative allowlisted paths; use only shared changes for private.")
+args = parser.parse_args()
+if args.version <= BASE_VERSION or set(args.files) - FILES[args.channel] or len(set(args.files)) != len(args.files):
+    parser.error("Choose a newer version and unique allowlisted files.")
+data = {}
+for name in args.files:
+    p = ROOT / "Elysium" / name
+    contents = regular(p).read_bytes()
+    if re.search(rb"hckrslsh\.com|hades-core|hades-garuda|192\.168\.10\.|100\.67\.43\.43|scott\.greer", contents, re.I):
+        parser.error(f"Private configuration found in {name}; not packaging.")
+    data[name] = contents
+out = args.out / ASSETS[args.channel]
+with zipfile.ZipFile(out, "x", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("update.json", json.dumps({"version": args.version, "channel": args.channel}))
+    for name, contents in data.items():
+        z.writestr(name, contents)
+payload(out.read_bytes(), args.channel, args.version)
+print(out)

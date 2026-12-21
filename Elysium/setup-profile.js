@@ -1,0 +1,1 @@
+/* A fresh copy has no Work nodes or personal settings. The installer may seed it locally. */

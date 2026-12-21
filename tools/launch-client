@@ -1,0 +1,26 @@
+#!/bin/sh
+# No evaluation, options from URLs, shell commands or arbitrary handlers.
+[ "$#" -eq 1 ] || exit 2
+case "$1" in
+  elysium://ps5|elysium://ps5/) set -- chiaki-ng ;;
+  elysium://steam|elysium://steam/) set -- steamlink ;;
+  elysium://moon|elysium://moon/) set -- moonlight ;;
+  elysium://retro|elysium://retro/) set -- retroarch ;;
+  elysium://dolphin|elysium://dolphin/) set -- dolphin-emu ;;
+  elysium://ps2|elysium://ps2/) set -- pcsx2-qt ;;
+  elysium://psp|elysium://psp/) set -- PPSSPPSDL ;;
+  *) exit 2 ;;
+esac
+if command -v "$1" >/dev/null 2>&1; then exec "$1"; fi
+case "$1" in
+  chiaki-ng) id=io.github.streetpea.Chiaki4deck ;;
+  steamlink) id=com.valvesoftware.SteamLink ;;
+  moonlight) id=com.moonlight_stream.Moonlight ;;
+  retroarch) id=org.libretro.RetroArch ;;
+  dolphin-emu) id=org.DolphinEmu.dolphin-emu ;;
+  pcsx2-qt) id=net.pcsx2.PCSX2 ;;
+  PPSSPPSDL) id=org.ppsspp.PPSSPP ;;
+esac
+if command -v flatpak >/dev/null 2>&1 && flatpak info "$id" >/dev/null 2>&1; then exec flatpak run "$id"; fi
+if command -v notify-send >/dev/null 2>&1; then notify-send Elysium "Install the $1 client to use this shortcut."; fi
+exit 127

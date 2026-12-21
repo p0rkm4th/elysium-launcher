@@ -1,0 +1,51 @@
+.ehPopup{margin:0;padding:14px;color:#edf3fa;background:#111a2b;width:420px;max-width:96vw;font:15px/1.35 system-ui,sans-serif;color-scheme:dark}
+.ehDialog{width:min(86vw,1100px);max-height:88dvh;overflow:auto;overscroll-behavior:contain;color:var(--aeroInk,#edf3fa);border:1px solid var(--aeroEdge,#56718a);border-radius:16px;background:var(--aeroPane,#152238);padding:clamp(15px,1.7vw,38px);font:500 clamp(15px,1vw,27px)/1.35 system-ui,sans-serif}
+.ehDialog::backdrop{background:#030811c9}
+.ehHead,.ehControls,.ehSettings,.ehQuick,.ehSites{display:flex;align-items:center;flex-wrap:wrap;gap:clamp(8px,.65vw,17px)}
+.ehHead{justify-content:space-between;margin:0 0 12px}
+.ehHead h2{font-size:1.35em;margin:0}
+.ehControls:not(:empty){margin:0 0 10px}
+.ehSettings{margin:12px 0 0}
+.ehDialog button,.ehPopup button,.ehQuick .ehLink{border:1px solid var(--aeroEdge,#526e89);border-radius:10px;background:var(--aeroControl,#1e2f4a);color:inherit;padding:.45em .7em;min-height:38px;font:inherit;line-height:1.25;cursor:pointer}
+.ehDialog button[aria-pressed=true],.ehPopup button[aria-pressed=true]{background:var(--aeroSelected,#335775)}
+.ehDialog button:disabled,.ehPopup button:disabled{opacity:.45;cursor:default}
+.ehDialog button[hidden],.ehPopup button[hidden],#elyHistoryEntry[hidden],.ehQuick[hidden]{display:none!important}
+.ehDialog :is(button,a,input):focus-visible,.ehPopup :is(button,a,input):focus-visible,.ehQuick a:focus-visible{outline:2px solid var(--aeroFocus,#afedff);outline-offset:-2px}
+.ehList{display:grid;gap:8px}
+.ehRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px;border-radius:11px;background:#101b2bd9;border:1px solid var(--aeroEdge,#3c516a)}
+.ehItem{min-width:0;display:grid;gap:2px}
+.ehLink,.ehPopup a,.ehDialog a{display:block;height:auto;padding:.22em;color:#f1f6ff;background:none;border:0;text-decoration:none;font:650 1em/1.25 system-ui;letter-spacing:0;overflow-wrap:anywhere;box-shadow:none}
+.ehLink:hover{text-decoration:underline}
+.ehSites{font-size:.8em}
+.ehFilter{display:block;width:100%;box-sizing:border-box;margin:0 0 12px;padding:.55em .7em;border:1px solid var(--aeroEdge,#59728a);border-radius:10px;background:#111b2c;color:#edf3fa;font:inherit}
+.ehCount,.ehItem small,.ehHint,.ehEmpty{color:var(--aeroMuted,#bbcbe0);font-size:.77em;letter-spacing:0}
+.ehDay{font-size:.84em;margin:.45em 0 0;color:#c2dcee}
+.ehQuick{align-self:center;justify-content:center;max-width:100%;padding:4px 12px}
+.ehQuick strong{font-size:clamp(12px,1vw,21px);letter-spacing:.03em;color:var(--aeroMuted,#bacde2)}
+.ehQuick .ehLink{display:grid;align-items:center;max-width:min(25vw,290px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(12px,.95vw,20px)}
+.ehQuick .ehLink{display:block;min-height:auto}
+@media(max-width:650px){.ehQuick .ehLink{max-width:41vw}.ehDialog{width:92vw}.ehRow{align-items:flex-start}}
+/* An explicit root width avoids the self-referential vw/shrink-to-fit popup. */
+html.ehPopupShell{width:390px;min-width:390px;max-width:390px;color-scheme:dark;background:#111a2b}
+html.ehPopupShell body.ehPopup{box-sizing:border-box;width:390px;max-width:none;margin:0;padding:14px;overflow-x:hidden;font-size:14px}
+.ehPopup :is(.ehRow,.ehItem,.ehLink,.ehControls,.ehSettings){min-width:0}
+.ehPopup .ehControls{gap:6px}
+.ehPopup .ehControls button{flex:1 1 auto}
+.ehPopup .ehSettings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.ehPopup .ehSettings button{white-space:normal}
+.ehStatus24{display:block;border-radius:8px;margin:0 0 10px;padding:.45em .7em;background:#112536;color:#c2d4e6;font-size:.82em;letter-spacing:0}
+.ehStatus24[data-state=on]{background:#173b38;color:#b7f2da}
+.ehStatus24[data-state=error]{background:#432b35;color:#ffced7}
+.ehPopup .ehList{max-height:300px;overflow:auto;overscroll-behavior:contain}
+.ehAppEvent24{color:var(--aeroMuted,#bccce0)}
+.ehProviders25{margin:12px 0 0;border:1px solid var(--aeroEdge,#526481);border-radius:12px;padding:9px 12px;background:#0d1726}
+.ehProviders25 summary{cursor:pointer;min-height:32px;align-content:center;padding:3px 6px}
+.ehProviders25[hidden]{display:none!important}
+.ehProviders25 .ehSettings{margin-top:8px}
+.ehPopup .ehControls{gap:8px}
+.ehPopup .ehControls button{flex:1 0 calc(50% - 8px)}
+.ehDialog :is(.ehControls,.ehSettings){gap:var(--gap25,10px)}
+.ehDialog :is(button,.ehFilter){min-height:var(--tap25,42px)}
+.ehDialog .ehList{margin-block:var(--gap25,10px)}
+.ehManual26{display:grid;gap:8px;align-items:stretch;margin:8px 0 0}
+.ehManual26 .ehFilter{margin:0}

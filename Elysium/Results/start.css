@@ -1,0 +1,2 @@
+/* Hide only after the Elysium overlay is ready. Never mask a consent page or challenge. */
+html.etv-ready:not(.etv-original) body>:not(#elysium-results-host){visibility:hidden}

@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.zip
+Elysium/setup-profile.js
+Elysium/snapshot.js
+Elysium/.bridge-*.lock
+Elysium-*-tabs.json
+
+# Local updater state and saved original app files
+.elysium-update/
+*.before-updater.bak

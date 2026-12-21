@@ -1,0 +1,194 @@
+/* Gloss and translucency come from bounded paint, not a full-screen live blur. */
+body{
+ --glass26:linear-gradient(155deg,#ffffff31 0%,#ffffff12 25%,transparent 55%),linear-gradient(180deg,#ffffff14 0 46%,#101b2a22 50%,#02070c67),color-mix(in srgb,var(--aeroTint,var(--ice,#a0dbe4)) 11%,#1425398a);
+ --glassHi26:linear-gradient(156deg,#ffffff50 0%,#ffffff1b 32%,transparent 60%),linear-gradient(180deg,#e7fbff1f 0 47%,#08121e31 50%,#08101d67),color-mix(in srgb,var(--aeroTint,#5d95b3) 29%,#18293c96);
+ --facet26:inset 0 1px #ffffff59,inset 0 -1px #243648cc,0 6px 12px #02050b4d;
+ --deep26:color-mix(in srgb,var(--base,#0d1120) 68%,#030507);
+}
+body main>header nav,body main>footer,
+body #choices,body #adminSettings.settings16,body #health,body .ehDialog{
+ background:var(--glass26);box-shadow:var(--facet26);
+}
+body main nav,body main>footer{border-color:color-mix(in srgb,var(--ice,#beedf4) 38%,transparent)}
+body main :is(nav,footer,#search) button{background:var(--glass26);box-shadow:var(--facet26)}
+body main :is(nav,footer,#search) button:is(:focus-visible,[aria-pressed=true]){background:var(--glassHi26)}
+body #adminTiles .adminGlyph{
+ background:linear-gradient(150deg,#ffffff45,transparent 44%),linear-gradient(180deg,#ffffff12 0 46%,transparent 48%,#060c1b69),color-mix(in srgb,var(--appGlass,#374f65) 78%,transparent);
+}
+body main>dialog,body dialog#elyProfiles26,body #choices,body #adminSettings.settings16,body .ehDialog{
+ background:linear-gradient(145deg,#ffffff22,transparent 55%),color-mix(in srgb,var(--deep26) 95%,transparent);
+}
+body[data-theme=blackout]{--glass26:linear-gradient(155deg,#ffffff20,transparent 64%),#0b0d12d9;--glassHi26:linear-gradient(155deg,#ffffff37,transparent 66%),#181d26e3}
+body main :is(#tiles,#games).autoTiles26,body #adminTiles.autoTiles26,.autoTiles26{
+ --i26:80px;--r26:144px;--c26:124px;--p26:8px;--g26:13px;
+ display:flex;flex-flow:row wrap;justify-content:center;align-items:center;align-content:safe center;
+ gap:var(--g26);padding:var(--p26);scrollbar-gutter:auto;
+}
+body main :is(#tiles,#games).autoTiles26>:is(a,.ytwrap),body #adminTiles.autoTiles26>:is(a,button),.autoTiles26>.tile26,.autoTiles26>.empty26{
+ --size:var(--i26);flex:0 0 var(--c26);width:var(--c26)!important;min-width:0;max-width:100%;
+ min-height:0;height:var(--r26)!important;
+}
+body main #tiles.autoTiles26 .ytwrap{display:grid;place-items:center}
+body main #tiles.autoTiles26 .ytwrap a{--size:var(--i26)}
+body main :is(#tiles,#games).autoTiles26 a,body #adminTiles.autoTiles26 :is(a,button){
+ align-content:center;justify-content:center;
+}
+body #adminTiles.autoTiles26 .adminSetup16{margin:0}
+.glance18,.glance26{
+ --cityShadow26:color-mix(in srgb,var(--base,#121024) 57%,#030509);
+ --cityMist26:color-mix(in srgb,var(--right,#345270) 53%,var(--cityShadow26));
+ --cityMoon26:color-mix(in srgb,var(--ice,#c3e1ed) 60%,var(--left,#414166));
+ --cityInk26:color-mix(in srgb,var(--ice,#c3e1ed) 65%,#fff);
+ color:var(--cityInk26);
+}
+.glance18 .citySky18,.glance26 .citySky18{
+ background:radial-gradient(ellipse at 28% 40%,color-mix(in srgb,var(--left) 57%,var(--cityShadow26)),transparent 58%),
+ radial-gradient(ellipse at 79% 58%,var(--cityMist26),transparent 63%),linear-gradient(var(--cityShadow26),var(--cityMist26) 73%,var(--cityShadow26));
+}
+.glance18 .citySky18::before,.glance26 .citySky18::before{
+ background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--cityMoon26) 74%,var(--cityShadow26)) 0 8%,var(--cityMoon26) 8% 15%,color-mix(in srgb,var(--cityMoon26) 82%,var(--ice)) 15% 24%);
+}
+body[data-theme=blackout] :is(.glance18,.glance26){--cityMist26:#111217;--cityMoon26:#575962}
+body #screen :is(.glanceCards18>div,.sandClock21),body .glance26 .idleClock26{
+ color:var(--cityInk26);background:linear-gradient(155deg,#ffffff20,transparent 65%),color-mix(in srgb,var(--cityMist26) 83%,#090b11);
+ border-color:color-mix(in srgb,var(--cityInk26) 40%,transparent);
+}
+body .glance18 :is(.sandMark21,.sandDigits21,.glanceMeta18 strong,.glanceMeta18 small,.glanceMeta18 b,.sandLabel21,.glanceAge18,.glanceCards18 span){color:var(--cityInk26)}
+.glance18,.glance26{background:var(--cityShadow26)}
+.glance18 .citySky18::after,.glance26 .citySky18::after{
+ content:"";position:absolute;inset:0 0 35%;opacity:.60;
+ background-image:radial-gradient(circle,var(--cityInk26) .7px,transparent 1.2px),
+ radial-gradient(circle,color-mix(in srgb,var(--glow) 79%,var(--cityMoon26)) .85px,transparent 1.25px);
+ background-position:31px 5px,7px 17px;background-size:119px 83px,191px 137px;
+ mask-image:linear-gradient(#000,transparent);
+}
+body[data-theme=blackout] :is(.glance18,.glance26){--left:#14141a;--right:#15151b;--ice:#a6a6b2;--glow:#92929e;--base:#040406}
+body .glance18 :is(.glanceCards18 b,.sandDigits21 small){color:var(--cityInk26)}
+/* Fixed shared tracks keep icon tops even when captions wrap or a badge is absent.
+   Half-width tracks allow a shorter row to stay centered without changing the tile pitch. */
+body main :is(#tiles,#games).alignedTiles28,body #adminTiles.alignedTiles28{
+ display:grid;grid-template-columns:repeat(var(--tracks28,1),var(--half28,60px));
+ grid-template-rows:none;grid-auto-rows:var(--r26);
+ justify-content:safe center;align-content:safe center;justify-items:center;align-items:start;
+ column-gap:0;row-gap:var(--rowGap28,12px);
+ padding:var(--p26);overflow-x:hidden;scroll-padding-block:var(--p26);
+}
+body main :is(#tiles,#games).alignedTiles28>:is(a,.ytwrap),body #adminTiles.alignedTiles28>:is(a,button){
+ grid-column-end:span 1;grid-row-end:span 1;margin:0;box-sizing:border-box;
+ max-width:none;
+}
+body main #tiles.alignedTiles28 .ytwrap{
+ align-items:start;justify-items:center;grid-template-columns:minmax(0,1fr);
+}
+body main section:is(#tiles,#games).alignedTiles28 a,
+body main section:is(#tiles,#games).alignedTiles28 a:is(:hover,:focus),
+body #adminTiles.alignedTiles28>:is(a,button):not(.empty26){
+ --size:var(--i26);
+ display:grid;align-content:start;align-items:start;justify-items:center;justify-content:center;
+ grid-template-columns:minmax(0,1fr);
+ grid-template-rows:var(--i26) var(--captionGap28,0px) var(--label28,0px) var(--badge28,0px);
+ row-gap:0!important;column-gap:0!important;text-align:center;
+}
+body main #tiles.alignedTiles28 a,
+body main #tiles.alignedTiles28 a:is(:hover,:focus){grid-template-rows:var(--i26);font-size:0!important}
+body main #tiles.alignedTiles28 .ytwrap a{width:var(--c26)!important;height:var(--r26)!important}
+body main section:is(#tiles,#games).alignedTiles28 a>:first-child,
+body #adminTiles.alignedTiles28 :is(a,button):not(.empty26)>:first-child{
+ grid-row:1;margin:0;justify-self:center;align-self:start;
+ width:var(--i26)!important;height:var(--i26)!important;transform:none!important;
+}
+body main section#games.alignedTiles28 a,
+body #adminTiles.alignedTiles28>:is(a,button):not(.empty26){
+ font-size:var(--font28,14px)!important;line-height:1.18!important;
+}
+.alignedTiles28 :is(.tileLabel28,.title26,.adminName16){
+ grid-row:3;justify-self:center;align-self:start;margin:0;text-align:center;
+ width:100%;max-width:100%;padding-inline:2px;
+ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+ overflow:hidden;overflow-wrap:anywhere;
+}
+body main section#tiles .tile26.default26 .title26{position:absolute;width:1px}
+body main #tiles.alignedTiles28 .tileLabel28,body main #tiles.alignedTiles28 .tile26 .title26{
+ position:absolute;width:1px;height:1px;padding:0;clip-path:inset(50%);
+}
+#adminTiles.alignedTiles28 .adminSetup16{grid-row:4;margin:0;justify-self:center}
+#adminTiles.alignedTiles28 .empty26{width:max-content!important;max-width:90vw;align-self:center;grid-column:1/-1}
+
+body #adminTiles.alignedTiles28 .adminGlyph{
+ display:grid;place-items:center;border-radius:23%;
+}
+body #adminTiles.alignedTiles28 .adminName16{
+ font-family:system-ui,sans-serif;font-weight:640;font-style:normal;letter-spacing:normal;
+}
+/* On a live desktop-to-phone resize, stale desktop tracks must not widen the page. */
+body main:has(.alignedTiles28){min-width:0;max-inline-size:100vw}
+/* Shared viewport. Neither a hidden caption nor a history strip changes the
+   geometry when switching between media tabs with the same number of tiles. */
+body main:has(>.alignedTiles28){
+ --elySearch30:max(var(--tap25,42px),40px);
+ --elyHistory30:0px;
+ --elyGutter30:var(--gap25,10px);
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto var(--elySearch30) minmax(0,1fr) var(--elyHistory30) auto;
+ row-gap:0;
+}
+body main:has(>.alignedTiles28)>header{grid-row:1;margin:0 0 var(--elyGutter30)}
+body main:has(>.alignedTiles28)>:is(#search,#playSearch27){
+ grid-row:2;align-self:stretch;align-items:center;justify-self:center;
+ min-height:0;margin:0;
+}
+body main:has(>.alignedTiles28)>:is(#tiles,#games){
+ grid-row:3;min-width:0;width:100%;margin:0;align-self:stretch;
+}
+body main:has(>.alignedTiles28)>#adminView{grid-row:2/5;min-width:0;margin:0}
+body main:has(>.alignedTiles28)>footer{
+ grid-row:5;margin:var(--elyGutter30) 0 0;min-width:0;align-self:center;
+ justify-self:center;width:max-content;max-width:100%;
+ background:linear-gradient(180deg,#d5e8ff23 0%,#a3c6f40a 46%,transparent 47%),#08132270;
+ border-color:#c3dcf268;box-shadow:inset 0 1px #edf7ff63,inset 0 -1px #8eadcc4d,0 6px 15px #02081161;
+}
+body main:has(>.alignedTiles28)>.ehQuick{
+ grid-row:4;justify-self:center;min-width:0;max-width:100%;display:none;
+}
+@media(min-height:551px){
+ body main:has(>.alignedTiles28):has(>.ehQuick):not(:has(>#adminView:not([hidden]))){
+  --elyHistory30:clamp(39px,5.5dvh,115px)
+ }
+ body main:has(>.alignedTiles28)>.ehQuick:not([hidden]){
+  display:flex;align-self:center;flex-wrap:nowrap;max-height:var(--elyHistory30);
+ }
+ body main:has(>.alignedTiles28)>.ehQuick .ehLink{min-width:0;max-width:min(22vw,415px)}
+}
+@media(max-width:649px){
+ body main:has(>.alignedTiles28)>.ehQuick strong{display:none}
+ body main:has(>.alignedTiles28)>.ehQuick .ehLink{max-width:29vw}
+}
+
+/* Clear glass bevel: narrow highlights and a transparent center preserve artwork.
+   No gray fill, bloom, image filter, animation, or backdrop blur. */
+body main :is(#tiles,#games).alignedTiles28 a,
+body #adminTiles.alignedTiles28>:is(a,button):not(.empty26){
+ position:relative;isolation:isolate;
+}
+body main :is(#tiles,#games).alignedTiles28 a>:first-child,
+body #adminTiles.alignedTiles28>:is(a,button):not(.empty26)>:first-child{
+ border-radius:23%!important;
+}
+body main :is(#tiles,#games).alignedTiles28 a::after,
+body #adminTiles.alignedTiles28>:is(a,button):not(.empty26)::after{
+ content:"";position:absolute;z-index:1;top:0;left:50%;translate:-50% 0;
+ width:var(--i26);height:var(--i26);inset-inline-end:auto;
+ box-sizing:border-box;border-radius:23%;
+ pointer-events:none;
+ background:
+  radial-gradient(ellipse 78% 23% at 34% 0%,#f0faff39 0%,#ddf4ff10 63%,transparent 88%),
+  linear-gradient(180deg,#f4fbff29 0%,transparent 4%,transparent 97%,#badeff18 100%);
+ box-shadow:inset 0 1px #f4fbffbe,inset 0 0 0 1px #b2d8ff85,
+  inset 0 -2px #09142164,0 4px 12px #01040b5c;
+}
+body main :is(#tiles,#games).alignedTiles28 a:focus-visible::after,
+body #adminTiles.alignedTiles28>:is(a,button):not(.empty26):focus-visible::after{
+ outline:var(--focusRing22,3px) solid var(--aeroFocus,#ddf0ff);
+ outline-offset:calc(-1 * var(--focusRing22,3px));
+}

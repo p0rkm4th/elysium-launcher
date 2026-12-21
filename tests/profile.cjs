@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),P=require('../Elysium/profiles.js');
+const original=P.newProfile();
+assert.equal(original.tabs.find(x=>x.id==='work').enabled,false);
+const restored=P.merge(original,{format:'elysium.tabs',version:1,tabs:[{id:'work',enabled:true,shortcuts:[{name:'Test node',url:'https://node.example.test:9090/?token=demo&foo=bar#fragment'}]}],settings:{theme:'obsidian',password:'never',mode:9}});
+assert.equal(restored.tabs.length,3);
+assert.equal(restored.tabs[2].shortcuts[0].url,'https://node.example.test:9090/?foo=bar');
+assert.equal(restored.settings.password,undefined);
+assert.equal(restored.settings.theme,'obsidian');
+for(const url of ['javascript:alert(1)','file:///tmp/nope','https://name:password@example.test'])assert.equal(P.url(url),'');
+assert.throws(()=>P.decode({format:'elysium.tabs',version:1,tabs:[{id:'work',shortcuts:[{name:'test',url:'javascript:alert(1)'}]}]}));
+const work=restored.tabs[2];assert.deepEqual(P.parse(JSON.stringify(P.decode(restored))).tabs[2],work);
+assert.equal(P.BUILTIN.watch.length,10);assert.equal(P.BUILTIN.play.length,10);
+console.log('PASS: isolated tab restore, credential rejection, safe URL data, default inventory');

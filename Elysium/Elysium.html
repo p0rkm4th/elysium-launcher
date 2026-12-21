@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Elysium</title>
+<link rel="stylesheet" href="launcher.css"><link rel="stylesheet" href="glass26.css">
+<script src="profiles.js" defer></script><script src="setup-profile.js" defer></script><script src="fit26.js" defer></script><script src="glance-palette.js" defer></script><script src="launcher.js" defer></script><script src="rom-search.js" defer></script><script src="play-search-ui.js" defer></script><script src="party27.js" defer></script>
+<script src="update-ui.js" defer></script>
+</head>
+<body data-theme="abyss">
+<main>
+ <header><strong>ELYSIUM</strong><nav aria-label="Launcher tabs"><button id="watch" type="button" title="Watch" aria-label="Watch" aria-pressed="true">Watch</button><button id="play" type="button" title="Play" aria-label="Play" aria-pressed="false">Play</button><button id="admin" type="button" title="Work" aria-label="Work" aria-pressed="false" hidden>Work</button></nav><time id="topClock"></time></header>
+ <form id="search"><button id="scope" type="button" aria-pressed="false" aria-label="Search scope: Open web">Scope</button><input id="term" type="search" required maxlength="180" aria-label="Search movies and shows" placeholder="Search movies and shows"><button id="find" type="submit" aria-label="Search">Search</button></form>
+ <section id="tiles" aria-label="Watch apps"></section>
+ <section id="games" aria-label="Play apps" hidden></section>
+ <section id="adminView" aria-label="Work apps" hidden><div id="adminTiles"></div></section>
+ <footer><button id="idle" aria-label="Idle preview" type="button">Idle</button><button id="theme" aria-label="Theme" type="button">Theme</button><button id="connect" aria-label="Connect" type="button">Connect</button><button id="setup" aria-label="Settings" type="button">Settings</button></footer>
+</main>
+<dialog id="settings" aria-labelledby="settingsTitle"><header><h2 id="settingsTitle">Settings &amp; backups</h2><button data-close>Done</button></header><p><button id="elysiumUpdate" type="button">Check for updates</button> <button id="elysiumPlaySetup" type="button">Set up Play apps</button> <small>Open Elysium using its desktop launcher to enable updates.</small></p><div id="settingsContent"></div></dialog>
+<dialog id="picker" aria-labelledby="pickerTitle"><header><h2 id="pickerTitle">Theme</h2><button data-close>Done</button></header><div id="palettes"></div></dialog>
+<dialog id="connectPanel" aria-labelledby="connectTitle"><header><h2 id="connectTitle">Streaming sign-in</h2><button data-close>Done</button></header><p>Sign in on the official provider page. Elysium does not handle passwords or pairing codes.</p><div id="providerLinks"></div></dialog>
+<div class="glance26" id="idleOverlay" hidden><div class="citySky18"></div><canvas id="city" aria-hidden="true"></canvas><header><div><p>ELYSIUM</p><h2>The Underworld</h2><p>BANKS OF THE STYX</p></div><time id="idleClock" class="idleClock26"></time></header><button id="wake" aria-label="Exit idle preview">Return</button></div>
+</body></html>
