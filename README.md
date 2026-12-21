@@ -109,4 +109,4 @@ Open Elysium using the included Windows or Linux launcher and choose **Settings 
 
 Use **Settings → Set up Play apps** to install and link the supported local
 clients from WinGet or stable Flathub. See [Play setup](PLAY.md) for browser
-tiles, Flashpoint, console pairing, and RetroArch's free-content downloader.
+tiles, Flashpoint, console pairing, and the optional nine-game Starter Arcade.

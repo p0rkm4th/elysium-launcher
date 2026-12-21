@@ -1,7 +1,7 @@
 (() => {
   const bind = (button, edition, play = false) => {
     button.addEventListener('click', () => {
-      const port = edition === 'private' ? 17657 : 17656;
+      const port = edition === 'private' ? 17658 : 17656;
       window.open('http://127.0.0.1:' + port + (play ? '/play' : '/'), '_blank', 'noopener,noreferrer');
     });
     return button;

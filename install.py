@@ -134,7 +134,7 @@ def install(args):
     with tempfile.TemporaryDirectory(prefix=".elysium-",dir=target.parent) as temp:
         staging = Path(temp) / "Elysium"
         shutil.copytree(ROOT / "Elysium", staging)
-        for name in ("elysium_update.py", "play_setup.py", "play-launch-client", "Open-Elysium-Windows.cmd", "open-elysium-linux.sh"):
+        for name in ("elysium_update.py", "play_setup.py", "starter_arcade.py", "play-launch-client", "Open-Elysium-Windows.cmd", "open-elysium-linux.sh"):
             shutil.copy2(ROOT / name, staging / name)
         # Double-encode as inert JSON strings; imported text never becomes executable JavaScript.
         data = json.dumps(json.dumps(profile, ensure_ascii=True), ensure_ascii=True)

@@ -21,7 +21,7 @@ from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 REPO = "p0rkm4th/elysium-launcher"
 BASE_VERSION = 34
-PORTS = {"public": 17656, "private": 17657}
+PORTS = {"public": 17656, "private": 17658}
 LIMIT = 20 * 1024 * 1024
 SHARED = frozenset(("fit26.js", "glance-palette.js", "rom-search.js", "icons/brands/flashpoint.svg",
     "Results/helper.js", "Results/history-core.js", "Results/history-page.js",
@@ -215,7 +215,11 @@ def serve(root, channel):
             if play:
                 active = play_job is not None and play_job.is_alive()
                 main = ('<p><a href="/play">Refresh setup status</a></p>' if active else
-                        form("play-install", "Install and link Play apps"))
+                        form("play-install", "Install and link Play apps") +
+                        form("arcade-install", "Get started: install 9 homebrew games"))
+                if (Path.home() / "Games" / "Elysium Starter Arcade").is_dir():
+                    main += form("arcade-folder", "Open Starter Arcade folder")
+                main += '<p>Starter Arcade installs nine creator-released homebrew games across NES, Game Boy Color, Game Boy Advance, and Sega Genesis. It saves ROMs and an optional RetroArch playlist under your Games folder, with no BIOS or commercial game sets.</p>'
                 main += '<p>Uses WinGet on Windows or Flathub on Linux. Package installers may request permission. Existing browser data and Work settings are not modified.</p>'
                 main += "<ul>" + "".join("<li>" + html.escape(i) + "</li>" for i in list(play_lines)) + "</ul>"
                 main += '<p><a href="https://flashpointarchive.org/downloads" target="_blank" rel="noreferrer">Official Flashpoint installer</a> · <a href="https://docs.libretro.com/guides/navigating/" target="_blank" rel="noreferrer">RetroArch homebrew and free content</a></p>'
@@ -264,7 +268,23 @@ def serve(root, channel):
                 self.send_error(403)
                 return
             try:
-                if self.path == "/play-install":
+                if self.path == "/arcade-folder":
+                    import starter_arcade
+                    starter_arcade.open_folder()
+                    self.page("Opened your Starter Arcade games folder.", play=True)
+                elif self.path == "/arcade-install":
+                    if play_job is None or not play_job.is_alive():
+                        import starter_arcade
+                        def arcade():
+                            try:
+                                starter_arcade.setup(play_lines.append)
+                            except (OSError, ValueError, zipfile.BadZipFile) as err:
+                                play_lines.append(f"Starter Arcade stopped: {err}")
+                        play_lines.clear()
+                        play_job = Thread(target=arcade, daemon=True)
+                        play_job.start()
+                    self.page("Starter Arcade download started.", play=True)
+                elif self.path == "/play-install":
                     if play_job is None or not play_job.is_alive():
                         import play_setup
                         play_lines.clear()
@@ -298,7 +318,7 @@ def serve(root, channel):
             except HTTPError as err:
                 self.page("No GitHub release is available yet." if err.code == 404 else f"GitHub returned HTTP {err.code}. No update installed.")
             except (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile) as err:
-                self.page("Update stopped. " + str(err))
+                self.page("Setup stopped. " + str(err) if self.path.startswith("/arcade-") else "Update stopped. " + str(err), play=self.path.startswith("/arcade-"))
 
     class Server(HTTPServer):
         def get_request(self):

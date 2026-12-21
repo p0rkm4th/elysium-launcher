@@ -36,3 +36,23 @@ For a built-in third-party option, RetroArch’s **Online Updater → Content Do
 lists freely available content. See [Libretro’s guide](https://docs.libretro.com/guides/navigating/).
 To use local dumps or licensed downloads you already have, [Import Content](https://docs.libretro.com/guides/import-content/).
 Elysium doesn't ship a general ROM-site downloader, ROM sets, or BIOS files.
+
+### Starter Arcade (one click)
+
+On the same Play setup screen, choose **Get started: install 9 homebrew games**.
+Elysium downloads a fixed catalog directly from the creators and verifies the
+files. It places the ROMs, a RetroArch playlist, and source/license links in
+`Games/Elysium Starter Arcade` in your home folder without replacing an existing
+game folder. **Open Starter Arcade folder** shows its location.
+
+| System | Games | Suggested RetroArch core |
+|---|---|---|
+| NES | [Codemaster](https://github.com/DanielVukelich/Codemaster-NES-homebrew) | FCEUmm |
+| Game Boy Color | [uCity](https://github.com/AntonioND/ucity) | Gambatte |
+| Game Boy Advance | [Solar Guard](https://github.com/Deft-Spade/Solar-Guard) | mGBA |
+| Sega Genesis / Mega Drive | [Six MIT-licensed homebrews](https://github.com/monteslu/retro-homebrew-games), including Tank Battle, Space Shooter and Snake Arena | Genesis Plus GX |
+
+In RetroArch, install the relevant cores if needed, then use **Load Content**
+to open a game. To use the combined playlist, copy `Elysium Starter Arcade.lpl`
+into your RetroArch Playlists directory. Elysium never alters an existing
+RetroArch configuration or game library automatically.
