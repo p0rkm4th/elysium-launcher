@@ -367,4 +367,40 @@ function attachWallpaperSources37(){
  }
 }
 if(document.body)attachWallpaperSources37();
+
+// The shared app file travels with every update, including browser-only
+// updates. Rollback restores this file along with the rest of the app.
+const ELYSIUM_BUILD = 37;
+function attachAbout(){
+ const publicSettings=document.querySelector('#settings #settingsContent');
+ const privateSettings=document.querySelector('#adminSettings');
+ if(!publicSettings&&!privateSettings)return;
+ const make=()=>{
+  const details=document.createElement('details');details.dataset.elysiumAbout='';
+  const summary=document.createElement('summary');summary.textContent='About Elysium';
+  const version=document.createElement('p');
+  version.textContent='Installed version: v'+ELYSIUM_BUILD+' · '+(privateSettings?'Personal edition':'Public edition');
+  const description=document.createElement('p');
+  description.textContent='A launcher for your TV: watch, play, and open your own shortcuts. Elysium itself requires no account and keeps your profile on this device.';
+  const notes=document.createElement('a');notes.textContent='Release notes';
+  notes.href='https://github.com/p0rkm4th/elysium-launcher/releases/tag/v'+ELYSIUM_BUILD;
+  notes.target='_blank';notes.rel='noopener noreferrer';
+  const source=document.createElement('a');source.textContent='Project & support';
+  source.href='https://github.com/p0rkm4th/elysium-launcher';
+  source.target='_blank';source.rel='noopener noreferrer';
+  const links=document.createElement('p');links.append(notes,' · ',source);
+  details.append(summary,version,description,links);return details;
+ };
+ if(publicSettings)publicSettings.before(make());
+ if(privateSettings){
+  const about=make();
+  const place=()=>{
+   const system=privateSettings.querySelector('[data-tab16="system"][aria-pressed="true"]');
+   const body=system&&privateSettings.querySelector('.body16');
+   if(body&&about.parentElement!==body){about.open=false;body.prepend(about)}
+  };
+  new MutationObserver(place).observe(privateSettings,{childList:true});place();
+ }
+}
+if(document.body)attachAbout();
 })();

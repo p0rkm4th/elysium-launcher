@@ -26,6 +26,11 @@ for name in args.files:
     if re.search(rb"hckrslsh\.com|hades-core|hades-garuda|192\.168\.10\.|100\.67\.43\.43|scott\.greer", contents, re.I):
         parser.error(f"Private configuration found in {name}; not packaging.")
     data[name] = contents
+build_file = data.get("glance-palette.js", b"")
+build_version = (ROOT / "elysium-version.txt").read_text().strip()
+build_marker = re.search(rb"^const ELYSIUM_BUILD = ([0-9]+);$", build_file, re.M)
+if not build_marker or build_marker.group(1).decode() != str(args.version) or build_version != str(args.version):
+    parser.error("Bundle glance-palette.js with the matching About and elysium-version.txt versions.")
 out = args.out / (FULL_ASSETS if args.native else ASSETS)[args.channel]
 with zipfile.ZipFile(out, "x", zipfile.ZIP_DEFLATED) as z:
     z.writestr("update.json", json.dumps({"version": args.version, "channel": args.channel}))

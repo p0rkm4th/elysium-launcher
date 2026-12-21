@@ -4,15 +4,17 @@ Use `Open-Elysium-Windows.cmd` on Windows or `open-elysium-linux.sh` on Linux, t
 
 Check GitHub, then confirm the offered version. After installing, reload the existing Elysium tab. If an update includes Helper files, reload the existing unpacked extension from the browser’s extension manager. Do not remove or reinstall the extension to update it.
 
+Starting in v37, **Settings → About Elysium** (under **System** in the personal edition) shows the installed app version, even while offline.
+
 The local updater does not read or migrate browser storage. The same file path and browser profile preserve locally stored settings and history. Work configuration, private assets, local config files, and browser logins are not part of the update. Export tab settings before changing computers or browser profiles. **Restore previous version** restores only changed app files.
 
 ## Maintainers
 
-Use numbered stable tags, such as `v35`. The updater installs only explicitly packaged release ZIPs from this repository, never raw main or third-party URLs. GitHub's release asset digest and edition metadata must both match. Example from this checkout for a real shared-file change:
+Use numbered stable tags, such as `v37`. The updater installs only explicitly packaged release ZIPs from this repository, never raw main or third-party URLs. GitHub's release asset digest and edition metadata must both match. Set both `elysium-version.txt` and `ELYSIUM_BUILD` in `Elysium/glance-palette.js` to the release number before packaging. Include that script in every asset so the About version updates and rolls back with the UI. Example for a shared-file change:
 
 ```sh
-python3 tools/package-update.py public 35 /tmp fit26.js
-python3 tools/package-update.py private 35 /tmp fit26.js
+python3 tools/package-update.py public 37 /tmp fit26.js glance-palette.js
+python3 tools/package-update.py private 37 /tmp fit26.js glance-palette.js
 ```
 
 Upload the resulting ZIPs as named assets to the same stable GitHub Release. Do not add a private asset unless all included changes work on the existing private layout; build it only from verified compatible files in this public checkout. Private-specific UI, Work defaults, wallpaper packs, changes requiring new files, and the updater itself still require a separately delivered local package. The updater has an exact list of existing files that it may modify.
@@ -41,7 +43,7 @@ Windows desktop shortcut or the Linux command using the native upgrade.
 
 Starting with the v35 launcher, maintainers can additionally ship a
 `elysium-public-full-update.zip` asset using
-`python3 tools/package-update.py --native public 36 /tmp launcher/start_launcher.py`.
+`python3 tools/package-update.py --native public 37 /tmp glance-palette.js launcher/start_launcher.py`.
 The v35 updater prefers this asset when provided. Only explicitly listed,
 already installed launcher modules can be updated, and they still need the
 GitHub digest and edition check. Include browser changes in that cumulative
