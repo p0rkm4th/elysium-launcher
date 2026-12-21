@@ -22,7 +22,7 @@ from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 REPO = "p0rkm4th/elysium-launcher"
 BASE_VERSION = 34
-PORTS = {"public": 17660, "private": 17658}
+PORTS = {"public": 17660, "private": 17661}
 LIMIT = 20 * 1024 * 1024
 SHARED = frozenset(("fit26.js", "glance-palette.js", "rom-search.js", "icons/brands/flashpoint.svg",
     "Results/helper.js", "Results/history-core.js", "Results/history-page.js",
@@ -36,6 +36,11 @@ FILES = {
         "Results/results.js", "Results/start.css")),
 }
 ASSETS = {k: "elysium-" + ("private-compatible" if k == "private" else k) + "-update.zip" for k in FILES}
+# Native updates use separate assets so v34 can continue consuming its browser-only ZIP.
+NATIVE_FILES = frozenset("launcher/" + n for n in ("desktop_tools.py","start_launcher.py","elysium_update.py",
+    "open-elysium-linux.sh","play_setup.py","starter_arcade.py"))
+FULL_ASSETS = {channel:name.replace("-update.zip","-full-update.zip") for channel,name in ASSETS.items()}
+
 
 
 class Redirects(HTTPRedirectHandler):
@@ -60,11 +65,13 @@ def latest(channel):
     tag = release.get("tag_name", "")
     if not re.fullmatch(r"v[1-9][0-9]{0,5}", tag) or release.get("draft") or release.get("prerelease"):
         raise ValueError("No stable Elysium release was found.")
-    matches = [a for a in release.get("assets", []) if a.get("name") == ASSETS[channel] and a.get("state") == "uploaded"]
+    assets=[a for a in release.get("assets", []) if a.get("state")=="uploaded"]
+    asset_name=FULL_ASSETS[channel] if any(a.get("name")==FULL_ASSETS[channel] for a in assets) else ASSETS[channel]
+    matches=[a for a in assets if a.get("name")==asset_name]
     if len(matches) != 1:
         return int(tag[1:]), None
     asset = matches[0]
-    url = f"https://github.com/{REPO}/releases/download/{tag}/{ASSETS[channel]}"
+    url = f"https://github.com/{REPO}/releases/download/{tag}/{asset_name}"
     digest = asset.get("digest") or ""
     size = asset.get("size")
     if asset.get("browser_download_url") != url or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest) or type(size) is not int or not 0 < size <= LIMIT:
@@ -80,7 +87,7 @@ def payload(data, channel, version):
         names = [i.filename for i in infos]
         if len(names) != len(set(names)) or "update.json" not in names or len(names) < 2:
             raise ValueError("Invalid update archive.")
-        if set(names) - (FILES[channel] | {"update.json"}):
+        if set(names) - (FILES[channel] | NATIVE_FILES | {"update.json"}):
             raise ValueError("Archive contains files outside the updater's allowlist.")
         if sum(i.file_size for i in infos) > LIMIT or any(stat.S_IFMT(i.external_attr >> 16) not in (0, stat.S_IFREG) for i in infos):
             raise ValueError("Invalid update archive entries.")
@@ -132,6 +139,8 @@ class Install:
         return path
 
     def dest(self, name):
+        if name in NATIVE_FILES:
+            return regular(self.root / name.split("/",1)[1])
         if name not in FILES[self.channel]:
             raise ValueError("Update path is not allowed.")
         path = self.app
@@ -153,8 +162,15 @@ class Install:
         if record["channel"] != self.channel:
             raise ValueError("The rollback is for a different edition.")
         for i, name in enumerate(record["files"]):
-            atomic(self.dest(name), regular(folder / str(i)).read_bytes())
+            self.replace(name,regular(folder / str(i)).read_bytes())
         atomic(self.state / "version", str(record["version"]).encode())
+
+    def replace(self,name,data):
+        path=self.dest(name)
+        mode=path.stat().st_mode
+        atomic(path,data)
+        if os.name!="nt":
+            path.chmod(stat.S_IMODE(mode))
 
     def recover(self):
         folder = self.state / "pending"
@@ -178,7 +194,7 @@ class Install:
             os.rename(staging, pending)
             try:
                 for name, content in files.items():
-                    atomic(self.dest(name), content)
+                    self.replace(name,content)
                 atomic(self.state / "version", str(version).encode())
                 last = self.state / "last"
                 if last.exists():
@@ -205,6 +221,7 @@ def serve(root, channel):
     chosen = None
     play_job = None
     play_lines = []
+    restart = False
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -279,7 +296,7 @@ def serve(root, channel):
             return a.lower() if re.fullmatch(r"[0-9a-fA-F]{6}",a) else "b0e7f0"
 
         def do_POST(self):
-            nonlocal chosen, play_job
+            nonlocal chosen, play_job, restart
             if not self.good_host() or self.headers.get("Origin") != origin:
                 self.send_error(403)
                 return
@@ -343,11 +360,20 @@ def serve(root, channel):
                     data = fetch(url, size)
                     if len(data) != size or not compare_digest(hashlib.sha256(data).hexdigest(), digest):
                         raise ValueError("Update download could not be verified.")
+                    names=payload(data,channel,version)
+                    native=bool(NATIVE_FILES.intersection(names))
+                    if native and play_job is not None and play_job.is_alive():
+                        raise ValueError("Let Play Setup finish, then check for updates again.")
                     install.apply(data, version)
-                    self.page(f"Installed v{version}. Reload Elysium to use it.")
+                    self.page(f"Installed v{version}. " + ("Reopen Elysium from its launcher to restart the helper." if native else "Reload Elysium to use it."))
+                    restart=native
                 elif self.path == "/rollback":
                     chosen = None
-                    self.page("Restored the prior app files. Reload Elysium." if install.rollback() else "No previous version is available.")
+                    if play_job is not None and play_job.is_alive():
+                        raise ValueError("Let Play Setup finish before restoring the previous version.")
+                    restored=install.rollback()
+                    self.page("Restored the prior app files. Reopen Elysium from its launcher." if restored else "No previous version is available.")
+                    restart=restored
                 else:
                     self.send_error(404)
             except HTTPError as err:
@@ -367,9 +393,13 @@ def serve(root, channel):
     with Server(("127.0.0.1", port), Handler) as server:
         install = Install(root, channel)
         install.recover()
-        server.timeout = 1
-        until = time.monotonic() + 60 * 60
-        while time.monotonic() < until or (play_job is not None and play_job.is_alive()):
+        # Socket readiness wakes us immediately for a request. No per-second idle wake.
+        until = time.monotonic() + 12 * 60 * 60
+        while not restart:
+            remaining=until-time.monotonic()
+            if remaining<=0 and not (play_job is not None and play_job.is_alive()):
+                break
+            server.timeout=max(1,remaining) if remaining>0 else 15
             server.handle_request()
 
 

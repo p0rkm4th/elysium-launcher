@@ -14,7 +14,7 @@ from elysium_update import Install, atomic, regular
 ROOT=Path(__file__).resolve().parent
 FILES=("desktop_tools.py","start_launcher.py","elysium_update.py","elysium-version.txt",
        "open-elysium-linux.sh","Open-Elysium-Windows.cmd","Elysium/Elysium.html",
-       "Elysium/glance-palette.js","Elysium/update-ui.js")
+       "Elysium/glance-palette.js","Elysium/fit26.js","Elysium/launcher.js","Elysium/update-ui.js")
 
 def path_at(root,name):
     p=root

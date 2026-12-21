@@ -1,5 +1,7 @@
 # Elysium on Windows
 
+For the suggested Brave setup, use the one-liner in the [README](README.md). In Elysium, choose **Settings → Set up launcher** to create a desktop shortcut with the selected theme accent.
+
 1. Extract the entire ZIP to a local drive. Move the extracted folder to its
    permanent location before configuring anything.
 2. Double-click **Open-Elysium-Windows.cmd**, or open **Elysium/Elysium.html**

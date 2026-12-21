@@ -38,3 +38,13 @@ For a native smoke test, install public v34 in a disposable profile first,
 change a theme, check for v35, install it, reload and look at the favicon.
 Then restore the previous version and reload. Separately exercise the v35
 Windows desktop shortcut or the Linux command using the native upgrade.
+
+Starting with the v35 launcher, maintainers can additionally ship a
+`elysium-public-full-update.zip` asset using
+`python3 tools/package-update.py --native public 36 /tmp launcher/start_launcher.py`.
+The v35 updater prefers this asset when provided. Only explicitly listed,
+already installed launcher modules can be updated, and they still need the
+GitHub digest and edition check. Include browser changes in that cumulative
+asset too. Leave the regular browser-only asset alongside it for v34 clients.
+Relaunch from the shortcut after applying or rolling back a native update.
+New files outside the predeclared list still require a newer installer.

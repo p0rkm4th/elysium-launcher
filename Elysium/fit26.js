@@ -54,11 +54,15 @@ function layout(count,width,height,scale){
 function fit(grid,kind){
  grid.classList.add('autoTiles26','alignedTiles28');
  grid.dataset.fitKind28=kind;
+ let lastKey='',lastTiles=[];
  function measure(){
   const w=grid.offsetWidth,h=grid.clientHeight;if(!w||!h)return;
   const tiles=[...grid.children].filter(e=>!e.hidden&&e.matches('a,button,.ytwrap'));
   if(!tiles.length)return;
-  const f=layout(tiles.length,w,h,Math.min(innerWidth,innerHeight));
+  const scale=Math.min(innerWidth,innerHeight),key=[w,h,scale,tiles.length].join(':');
+  if(key===lastKey&&tiles.every((e,i)=>e===lastTiles[i]))return;
+  lastKey=key;lastTiles=tiles;
+  const f=layout(tiles.length,w,h,scale);
   const pixels={'--i26':f.icon,'--r26':f.row,'--c26':f.cell,'--p26':f.pad,
    '--half28':(f.cell+f.gap)/2,'--rowGap28':f.gapY,'--font28':f.font,
    '--captionGap28':f.captionGap,'--label28':f.labelHeight,'--badge28':f.badge};
