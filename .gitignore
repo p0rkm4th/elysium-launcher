@@ -9,3 +9,7 @@ Elysium-*-tabs.json
 # Local updater state and saved original app files
 .elysium-update/
 *.before-updater.bak
+
+.elysium-launcher-backup-*/
+elysium-helper.log
+Elysium-*.ico

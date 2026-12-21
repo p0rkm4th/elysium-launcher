@@ -18,3 +18,23 @@ python3 tools/package-update.py private 35 /tmp fit26.js
 Upload the resulting ZIPs as named assets to the same stable GitHub Release. Do not add a private asset unless all included changes work on the existing private layout; build it only from verified compatible files in this public checkout. Private-specific UI, Work defaults, wallpaper packs, changes requiring new files, and the updater itself still require a separately delivered local package. The updater has an exact list of existing files that it may modify.
 
 Build each edition's ZIP cumulatively from its current bootstrap, not as a delta against only the previous tag, so a skipped version does not miss an update. Keep all required assets on the latest release, or use a fresh manual install for a new incompatible base. Verify the GitHub Release asset digest before announcing an update.
+
+## v35 launcher upgrade
+
+v35 ships a browser update asset that v34 can install and roll back without
+overwriting Work or browser data. The native shortcut and Brave launcher are
+new programs and aren't in v34's browser-file allowlist. Upgrade them once:
+
+1. Extract the current public GitHub ZIP to a temporary folder.
+2. Close Elysium. From the ZIP's extracted folder, run
+   `python3 install-public.py --upgrade` (Linux) or
+   `py -3 .\install-public.py --upgrade` (PowerShell; use `python` if you have
+   Python but not the `py` launcher).
+3. Use **Settings → Set up launcher**. The upgrade checks Brave before
+   changing app files, keeps the existing path, and backs up replaced
+   launcher files. Use the same Brave profile.
+
+For a native smoke test, install public v34 in a disposable profile first,
+change a theme, check for v35, install it, reload and look at the favicon.
+Then restore the previous version and reload. Separately exercise the v35
+Windows desktop shortcut or the Linux command using the native upgrade.

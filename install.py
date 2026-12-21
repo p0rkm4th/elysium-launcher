@@ -129,12 +129,14 @@ def install(args):
         raise ValueError("Name the last folder Elysium so the browser extension recognizes the launcher.")
     if args.clients and os.name != "posix":
         raise ValueError("On Windows use windows_clients.py for native shortcuts, without --clients.")
+    from desktop_tools import ensure_brave
+    ensure_brave()
     profile = setup_profile(args)
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".elysium-",dir=target.parent) as temp:
         staging = Path(temp) / "Elysium"
         shutil.copytree(ROOT / "Elysium", staging)
-        for name in ("elysium_update.py", "play_setup.py", "starter_arcade.py", "play-launch-client", "Open-Elysium-Windows.cmd", "open-elysium-linux.sh"):
+        for name in ("elysium_update.py", "desktop_tools.py", "start_launcher.py", "elysium-version.txt", "play_setup.py", "starter_arcade.py", "play-launch-client", "Open-Elysium-Windows.cmd", "open-elysium-linux.sh"):
             shutil.copy2(ROOT / name, staging / name)
         # Double-encode as inert JSON strings; imported text never becomes executable JavaScript.
         data = json.dumps(json.dumps(profile, ensure_ascii=True), ensure_ascii=True)

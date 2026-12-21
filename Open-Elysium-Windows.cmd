@@ -1,12 +1,17 @@
 @echo off
 setlocal
-set "entry=%~dp0Elysium\Elysium.html"
-if exist "%~dp0Elysium.html" set "entry=%~dp0Elysium.html"
-if not exist "%entry%" (
-  echo Extract the whole Elysium ZIP, then try again.
-  pause
-  exit /b 1
+where py.exe >nul 2>&1
+if not errorlevel 1 (
+  py -3 "%~dp0start_launcher.py"
+  if errorlevel 1 pause
+  exit /b
 )
-where pyw.exe >nul 2>&1
-if not errorlevel 1 if exist "%~dp0elysium_update.py" start "" pyw.exe -3 "%~dp0elysium_update.py" --channel public
-start "" "%entry%"
+where python.exe >nul 2>&1
+if not errorlevel 1 (
+  python.exe "%~dp0start_launcher.py"
+  if errorlevel 1 pause
+  exit /b
+)
+echo Install Python 3 using the Elysium README, then try again.
+pause
+exit /b 1

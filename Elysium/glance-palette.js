@@ -55,5 +55,20 @@ function actors(p){
  return {shadow:rgb(pixel(13,17,24,p)),hull:rgb(pixel(75,56,83,p)),rim:rgb(pixel(177,125,146,p)),wake:rgb(pixel(51,43,69,p)),oar:rgb(pixel(146,113,126,p)),lantern:rgb(p.black?[161,161,164]:mix(p.ice,[255,255,255],.29)),
   souls:[[208,168,193],[150,126,170],[199,174,206],[156,154,201],[223,184,160],[165,132,181],[206,181,212]].map((x,i)=>rgb(p.black?pixel(...x,p):mix(pixel(...x,p),i%2?p.ice:p.glow,.19)))};
 }
+// One tiny SVG, recalc only on theme changes; no timers or extra art downloads.
+function updateFavicon(){
+ const p=colors(),hex=parts=>parts.map(x=>x.toString(16).padStart(2,'0')).join('');
+ const accent=p.black?'d4d4df':hex(p.ice);
+ const top=p.black?'292934':hex(mix(p.base,p.left,.58)),bottom=p.black?'15151c':hex(mix(p.base,p.right,.65));
+ document.body.dataset.launcherAccent=accent;
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#${top}"/><stop offset="52%" stop-color="#${bottom}"/><stop offset="100%" stop-color="#080d16"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#g)" stroke="#${accent}" stroke-width="1.5"/><path d="M7 9q0-3 5-4h11" fill="none" stroke="#fff" stroke-opacity=".52" stroke-linecap="round"/><path d="M21 9h-10v14h10m-10-7h8" fill="none" stroke="#${accent}" stroke-width="2.7" stroke-linejoin="round"/></svg>`;
+ let icon=document.getElementById('elysium-favicon');
+ if(!icon){icon=document.createElement('link');icon.id='elysium-favicon';icon.rel='icon';icon.type='image/svg+xml';document.head.append(icon)}
+ icon.href='data:image/svg+xml,'+encodeURIComponent(svg);
+}
+if(document.body){
+ updateFavicon();
+ new MutationObserver(updateFavicon).observe(document.body,{attributes:true,attributeFilter:['data-theme']});
+}
 window.ElysiumGlance={colors,getLayers,actors};
 })();

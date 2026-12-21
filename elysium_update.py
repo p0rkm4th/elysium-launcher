@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
 import time
 import zipfile
@@ -21,7 +22,7 @@ from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 REPO = "p0rkm4th/elysium-launcher"
 BASE_VERSION = 34
-PORTS = {"public": 17656, "private": 17658}
+PORTS = {"public": 17660, "private": 17658}
 LIMIT = 20 * 1024 * 1024
 SHARED = frozenset(("fit26.js", "glance-palette.js", "rom-search.js", "icons/brands/flashpoint.svg",
     "Results/helper.js", "Results/history-core.js", "Results/history-page.js",
@@ -142,7 +143,9 @@ class Install:
     @property
     def version(self):
         p = self.state / "version"
-        return int(regular(p).read_text()) if p.exists() else BASE_VERSION
+        baseline = self.root / "elysium-version.txt"
+        default = int(regular(baseline).read_text()) if baseline.is_file() else BASE_VERSION
+        return max(default,int(regular(p).read_text())) if p.exists() else default
 
     def restore(self, folder):
         self.directory(folder)
@@ -207,7 +210,7 @@ def serve(root, channel):
         def log_message(self, *_):
             pass
 
-        def page(self, message="", action=None, code=200, play=False):
+        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0"):
             form = lambda cmd, label: (f'<form method="post" action="/{cmd}"><input type="hidden" name="token" value="{nonce}">'
                                        f'<button type="submit">{label}</button></form>')
             main = form(*action) if action else form("check", "Check GitHub for updates")
@@ -224,16 +227,29 @@ def serve(root, channel):
                 main += "<ul>" + "".join("<li>" + html.escape(i) + "</li>" for i in list(play_lines)) + "</ul>"
                 main += '<p><a href="https://flashpointarchive.org/downloads" target="_blank" rel="noreferrer">Official Flashpoint installer</a> · <a href="https://docs.libretro.com/guides/navigating/" target="_blank" rel="noreferrer">RetroArch homebrew and free content</a></p>'
                 undo = ""
+            if desktop:
+                caption = "Create or refresh Elysium desktop shortcut" if os.name=="nt" else "Create the elysium terminal command"
+                main = (f'<form method="post" action="/desktop-create"><input type="hidden" name="token" value="{nonce}">'
+                        f'<input type="hidden" name="accent" value="{accent}"><button type="submit">{caption}</button></form>'
+                        '<p>Starts the local helper and opens Elysium in your existing Brave browser profile. '
+                        'No changes to the default browser or sign-in.</p>')
+                undo = ""
+            heading = "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
             label = "Private edition (shared components only)" if channel == "private" else "Public edition"
             body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-                    '<title>Elysium Updates</title><style>body{background:#0c1421;color:#eef7ff;font:18px system-ui;'
-                    'max-width:44rem;margin:8vh auto;padding:0 1rem}p{overflow-wrap:anywhere}button{background:#193347;'
-                    'color:inherit;border:1px solid #82b5d0;border-radius:12px;padding:.7em 1em;margin:.45em 0;'
-                    'font:inherit}button:focus{outline:3px solid #a6e2ff}a{color:#a6e2ff}</style>'
-                    f'<main><h1>{"Elysium Play Setup" if play else "Elysium Updates"}</h1><p>{label} · v{install.version}</p>'
+                    f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
+                    'body{background:radial-gradient(ellipse at 72% -15%,#1e344e 0,transparent 56%),#080d16;'
+                    'color:#eff6ff;font:18px system-ui;'
+                     'max-width:44rem;margin:8vh auto;padding:0 1rem}main{padding:clamp(1rem,4vw,2.2rem);'
+                    'border:1px solid #aadefa55;border-radius:20px;background:linear-gradient(155deg,#b6e1ff13,#9ecbff04 40%);'
+                    'box-shadow:inset 0 1px #f2fbff30,0 16px 45px #0006}h1{margin-top:0}p{overflow-wrap:anywhere}'
+                    'button{background:linear-gradient(#c2e8ff28,#1f385178 48%,#10253c88 49%);'
+                    'color:inherit;border:1px solid var(--accent);border-radius:12px;padding:.7em 1em;margin:.45em 0;'
+                    'font:inherit}button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}a{color:var(--accent)}</style>'
+                    f'<main><h1>{heading}</h1><p>{label} · v{install.version}</p>'
                     f'<p>Install: {html.escape(str(install.root))}</p>'
                     f'<p role="status">{html.escape(message)}</p>{main}{undo}'
-                    '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p></main>').encode()
+                    + ('' if desktop else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
             self.send_response(code)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                          ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
@@ -247,10 +263,20 @@ def serve(root, channel):
             return self.headers.get("Host") == f"127.0.0.1:{port}"
 
         def do_GET(self):
-            if not self.good_host() or self.path not in ("/", "/play"):
+            u = urlsplit(self.path)
+            if not self.good_host() or u.path not in ("/", "/play", "/desktop"):
                 self.send_error(404)
                 return
-            self.page(play=self.path == "/play")
+            accent = self.accent(u.query)
+            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent)
+
+        @staticmethod
+        def accent(value):
+            try:
+                a=parse_qs(value,max_num_fields=2).get("accent",[""])[0]
+            except ValueError:
+                a=""
+            return a.lower() if re.fullmatch(r"[0-9a-fA-F]{6}",a) else "b0e7f0"
 
         def do_POST(self):
             nonlocal chosen, play_job
@@ -261,14 +287,23 @@ def serve(root, channel):
                 n = int(self.headers.get("Content-Length", "0"))
                 if not 0 < n < 512:
                     raise ValueError()
-                token = parse_qs(self.rfile.read(n).decode(), max_num_fields=2).get("token", [""])[0]
+                form = self.rfile.read(n).decode()
+                token = parse_qs(form, max_num_fields=2).get("token", [""])[0]
                 if not compare_digest(token.encode(), nonce.encode()):
                     raise ValueError()
             except (ValueError, UnicodeError):
                 self.send_error(403)
                 return
             try:
-                if self.path == "/arcade-folder":
+                if self.path == "/desktop-create":
+                    import desktop_tools
+                    accent=self.accent(form)
+                    try:
+                        msg=desktop_tools.make_shortcut(install.root,accent)
+                    except (OSError,ValueError,subprocess.SubprocessError) as err:
+                        msg="Launcher setup stopped. "+str(err)
+                    self.page(msg,desktop=True,accent=accent)
+                elif self.path == "/arcade-folder":
                     import starter_arcade
                     starter_arcade.open_folder()
                     self.page("Opened your Starter Arcade games folder.", play=True)

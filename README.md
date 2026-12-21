@@ -6,29 +6,42 @@ No server, account, telemetry, or package install is needed to open the launcher
 
 **Already have a customized or private Elysium?** The commands below install a separate public copy. They do not import personal settings, Work nodes, private themes or artwork, or browser history. Keep opening your existing `Elysium.html` at its original path in the same browser profile. Use **Check for updates** in that install for compatible updates; export/import tabs only if you intend to move the tab layout to another install.
 
-These commands download the current public GitHub build. No ZIP to download
-first. They create `Elysium-TV` under your home folder, start the launcher,
-and will not overwrite an existing install. Use the in-app updater instead
-for subsequent compatible releases.
+These commands download the current public build, verify Brave is available,
+and then create `Elysium-TV` under your home folder. If Brave is missing,
+setup installs the trusted WinGet package on Windows or the stable Flathub
+package on Linux. If Linux has neither Brave nor Flatpak, setup stops before
+writing the install. An existing browser or default browser choice is not
+replaced. Setup needs Python 3.9+, and Linux needs curl and unzip.
 
 ### Windows (PowerShell)
 
 ```powershell
-$ErrorActionPreference='Stop'; $d=Join-Path $HOME 'Elysium-TV'; if(Test-Path -LiteralPath $d){throw "Already exists: $d"}; $t=Join-Path $HOME ('.elysium-'+[guid]::NewGuid()); New-Item -ItemType Directory -Path $t | Out-Null; try { $z=Join-Path $t 'elysium.zip'; Invoke-WebRequest -UseBasicParsing 'https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip' -OutFile $z; Expand-Archive -LiteralPath $z -DestinationPath $t; $s=Join-Path $t 'elysium-launcher-main'; if(!(Test-Path -LiteralPath "$s/Elysium/Elysium.html" -PathType Leaf)){throw 'Invalid Elysium ZIP'}; [IO.Directory]::Move($s,$d); Start-Process -FilePath "$d/Open-Elysium-Windows.cmd" } finally { Remove-Item -LiteralPath $t -Recurse -Force }
+$ErrorActionPreference='Stop'; $p=(Get-Command python.exe -All -ErrorAction SilentlyContinue | Where-Object {$_.Source -notlike '*\WindowsApps\*'} | Select-Object -First 1).Source; if(!$p){$p=Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'; if(!(Test-Path -LiteralPath $p)){winget install --id Python.Python.3.13 --exact --source winget --scope user --accept-source-agreements}; if(!(Test-Path -LiteralPath $p)){throw 'Python installation did not complete'}}; $t=Join-Path $env:TEMP ('elysium-'+[guid]::NewGuid()); New-Item -ItemType Directory $t | Out-Null; try { $z=Join-Path $t 'elysium.zip'; Invoke-WebRequest -UseBasicParsing 'https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip' -OutFile $z; Expand-Archive -LiteralPath $z -DestinationPath $t; & $p "$t\elysium-launcher-main\install-public.py"; if($LASTEXITCODE -ne 0){throw 'Elysium setup stopped; see above'} } finally { Remove-Item -LiteralPath $t -Recurse -Force }
 ```
 
-### Linux (Bash; requires curl, unzip and xdg-open)
+### Linux (Bash)
 
 ```bash
-bash -c 'set -e; d="$HOME/Elysium-TV"; [ ! -e "$d" ] && [ ! -L "$d" ] || { echo "Already exists: $d"; exit 1; }; t=$(mktemp -d "$HOME/.elysium-XXXXXX"); trap "rm -rf -- \"$t\"" EXIT; curl -fLsS --proto "=https" "https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip" -o "$t/elysium.zip"; unzip -tq "$t/elysium.zip"; unzip -q "$t/elysium.zip" -d "$t"; s="$t/elysium-launcher-main"; test -f "$s/Elysium/Elysium.html"; mv -nT -- "$s" "$d"; test ! -d "$s"; sh "$d/open-elysium-linux.sh"'
+bash -c 'set -e; t=$(mktemp -d); trap "rm -rf -- \"$t\"" EXIT; curl -fLsS --proto "=https" "https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip" -o "$t/elysium.zip"; unzip -q "$t/elysium.zip" -d "$t"; cd "$t/elysium-launcher-main"; python3 install-public.py "$@"' _
 ```
 
-Alternatively, select **Code → Download ZIP**, extract the whole ZIP, then
-open the included Windows or Linux launcher. No Python is required just to open
-Elysium; the in-app updater and Play setup use Python 3. Use [Windows setup](WINDOWS.md)
-or the [Play setup guide](PLAY.md) for local games. For guided setup, tab
-imports, or an optional Work tab, use `python3 install.py` from the extracted
-source, with `--work`, `--backup /path/to/tabs.json`, or `--target /path/to/Elysium`.
+### Already on public v34?
+
+Use **Settings → Check for updates** as usual to try the v35 theme-matched
+favicon update. The v34 updater can only replace existing browser files.
+To add the new desktop launcher, follow [the one-time v35 launcher upgrade](UPDATE.md#v35-launcher-upgrade).
+It keeps the app path and profile untouched. Do not target a private install
+with the public setup scripts.
+
+### Make a launcher
+
+In Brave, open **Settings → Set up launcher**. On Windows, create or refresh
+the **Elysium** desktop shortcut with the active theme's accent. On Linux,
+create the `elysium` command in `~/.local/bin`. Both start the local helper
+and open Brave in the background, keeping your existing Brave profile.
+The browser favicon changes immediately when you choose a theme.
+See [Brave's Linux installation guidance](https://brave.com/linux/) if you
+prefer a native package over Flatpak.
 
 ## Companion extension (optional)
 1. Open `brave://extensions` or `chrome://extensions`.
