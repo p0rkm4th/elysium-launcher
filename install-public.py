@@ -76,6 +76,7 @@ def main():
             stage=Path(tp)/"elysium"
             shutil.copytree(ROOT,stage,ignore=shutil.ignore_patterns(".git","__pycache__",".elysium-update","elysium-helper.log"))
             if dest.exists() or dest.is_symlink(): raise ValueError("Elysium-TV appeared during setup; nothing overwritten.")
+            (stage/".elysium-welcome.pending").touch(exist_ok=False)
             stage.rename(dest)
     launcher=dest/"Open-Elysium-Windows.cmd"
     if os.name=="nt":

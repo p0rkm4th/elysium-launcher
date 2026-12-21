@@ -9,6 +9,66 @@ let profile=P.newProfile();for(const candidate of [window.ElysiumSetup,get(KEY)]
 let usage=get(USE)||{},active='watch',idleTime=0,idleDue=0,drawTimer=0,idleStarted=0,clockTimer=0;
 const media=matchMedia('(prefers-reduced-motion: reduce)');
 const modes=[['abyss','Abyss','#33355a','#164e55','#b0e7f0'],['obsidian','Obsidian','#442049','#2a3258','#f1bfef'],['stygian','Stygian','#572839','#533139','#efcfa1'],['glacier','Glacier','#22415e','#185068','#c7f7ff'],['viridian','Viridian','#23493a','#27552b','#cdf5b4'],['blackout','Total Blackout','#101015','#24242a','#aaaab1']];
+const morePalettes=[
+ ['prism','Midnight Prism','#533867','#1e5b71','#b8f0ff'],
+ ['ember','Ember Glass','#713c35','#4f253d','#ffcab1'],
+ ['ultraviolet','Ultraviolet','#513378','#332451','#e2c8ff'],
+ ['meridian','Blue Meridian','#294c74','#234566','#bddefe'],
+ ['seafoam','Sea Glass','#215451','#233b53','#b4ffe9'],
+ ['obsidian-gold','Obsidian Gold','#514132','#292834','#ffe2a5'],
+ ['rose-quartz','Rose Quartz','#694157','#442e65','#ffcee9'],
+ ['black-ice','Black Ice','#203952','#1c293e','#e2f9ff'],
+ ['lunar','Lunar Graphite','#474c5c','#303043','#e8e6f3'],
+ ['hematite','Hematite','#5d2639','#352433','#ffbfce'],
+ ['deep-jade','Deep Jade','#1b4d40','#263e4e','#a9f5d6'],
+ ['twilight','Twilight Mirror','#372f70','#21394d','#d4ddff'],
+];
+modes.push(...morePalettes);
+const WORK_GLYPHS=Object.freeze({
+ server:['Server','M5 5h14v6H5zm0 8h14v6H5zM8 8h.01m0 8h.01m4-8h5m-5 8h5'],
+ nas:['Storage / NAS','M5 4h14l2 10v5H3v-5zm-2 10h18m-10 2h6m-11 0h.01'],
+ vm:['VM / hypervisor','M7 3h10v10H7zM3 14h8v7H3zm10 0h8v7h-8zM12 6v4m-2-2h4'],
+ net:['Network','M9 3h6v5H9zM3 16h6v5H3zm12 0h6v5h-6zm-3-8v4m-6 4v-4h12v4'],
+ dock:['Containers','M4 11h16l-2 7H6zm3-1V7h4v3m2 0V4h4v6M4 18l2 2h11l2-2'],
+ stats:['Monitoring','M4 4v16h16M6 15l4-5 4 3 5-7'],
+ ai:['AI / inference','M7 7h10v10H7zM9 3v4m6-4v4M9 17v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4m-11-3h4'],
+ term:['Terminal / remote','M3 5h18v14H3zm4 4 3 3-3 3m6 0h4'],
+ media:['Media server','M4 5h16v14H4zm6 4v6l5-3z'],
+ files:['Files / backup','M3 7h7l2 2h9l-2 10H3zM4 7V4h7l2 2h6v3'],
+ router:['Router / firewall','M3 13h18v6H3zm4 0V5m10 8V5M6 16h.01m4 0h.01m4 0h3'],
+ power:['UPS / power','M12 2 5 13h6l-1 9 9-12h-6z'],
+ camera:['Camera','M3 8h4l2-3h6l2 3h4v11H3zm6 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0z'],
+ dns:['DNS / domains','M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM3 12h18M12 3c-4 4-4 14 0 18m0-18c4 4 4 14 0 18'],
+ game:['Game server','M7 8h10c3 0 5 3 5 7s-3 3-5 1l-1-1H8l-1 1c-2 2-5 2-5-1s2-7 5-7zm1 1v5m-3-2h6m5-2h.01m3 2h.01']
+});
+const APP_GLYPHS=Object.freeze({
+ netflix:'M7 20V4h3l7 16h-3L7 4m10 16V4',
+ youtube:'M3 8c0-2 2-3 4-3h10c3 0 4 1 4 3v8c0 2-1 3-4 3H7c-2 0-4-1-4-3zm7 1 5 3-5 3z',
+ prime:'M5 15q6 6 13 1m-3 0 4-1-.5 4M7 12V6h5a2 2 0 1 1 0 4H7',
+ applemusic:'M10 7v10a2 2 0 1 1-2-2h2m0-8 8-2v10a2 2 0 1 1-2-2h2',
+ pandora:'M7 19V5h7a4 4 0 0 1 0 8H7m2-6h4',
+ max:'M4 18V6l4 6 4-6v12m2-9 6 7m0-7-6 7',
+ disney:'M5 8q6-6 15-2M7 10v9h4c7 0 8-9 0-9z',
+ hulu:'M5 17V6m0 6h4v5m4-6v6h4v-6m4-5v11',
+ appletv:'M4 7h8m-4 0v11m7-6 2 6 4-6',
+ peacock:'M5 12h2m3-3h2m3-3h2m2 7h2m-5 4h2m-5 2h2',
+ xbox:'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM6 7c5 2 9 6 11 10M18 7c-5 2-9 6-11 10',
+ ps5:'M10 4v15m0-15c5 0 7 2 7 5s-2 4-4 2m-3 4-4 2q-2 2 3 2m4 0 6-2q3-2-2-2',
+ steam:'M5 16l6 3 6-7m-3-5a4 4 0 1 0 8 0 4 4 0 1 0-8 0zm3 0h2M6 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0z',
+ moon:'M20 15a7.8 7.8 0 0 1-11-10A8.5 8.5 0 1 0 20 15z',
+ retro:'M5 5h14v14H5zm3 4h8v5H8zm2 5v3m4-3v3',
+ dolphin:'M3 16q4-2 5-5c4-5 9-5 13-2-4 0-5 3-7 5-3 3-6 2-8 4m2-7 3-4-1 6',
+ ps2:'M4 7h16v10H4zm3 2v6m3-6v6m3-6v6m4-4h.01',
+ psp:'M3 7h18v10H3zm5 2h8v6H8zm-3 3h.01m14 0h.01',
+ flashpoint:'M13 3 5 13h6l-1 8 9-12h-6z',
+ joto:'M4 7h16v10H4zm4 4h.01m4 0h.01m4 0h.01M9 20h6'
+});
+function smallGlyph(path){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'), p=document.createElementNS(svg.namespaceURI,'path');
+ svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('aria-hidden','true');svg.setAttribute('class','tileGlyph36');
+ p.setAttribute('d',path);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.55');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);
+ return svg;
+}
 const defaults={theme:'abyss',delay:5,mode:9,military:false,effects:'adaptive',library:false};
 const pref=k=>profile.settings[k]??defaults[k];
 const tab=id=>profile.tabs.find(x=>x.id===id), grids={watch:$('#tiles'),play:$('#games'),work:$('#adminTiles')}, keys={watch:$('#watch'),play:$('#play'),work:$('#admin')};
@@ -36,11 +96,14 @@ function makeTile(data){
  if(!data.url.startsWith('elysium:')){a.target='_blank';a.rel='noopener noreferrer'}
  a.style.setProperty('--tile',data.color||'#375572');
  const mark=node('span',data.icon||(data.kind==='node'?'◇':data.name.slice(0,2)));
- const brand=data.builtin?{'https://flashpointarchive.org/downloads':'flashpoint'}[data.url]:null;
- if(brand){
-  mark.dataset.playBrand=brand;
-  const img=node('img');img.src='icons/brands/'+brand+'.svg';img.alt='';img.decoding='async';
-  mark.replaceChildren(img);
+ const workIcon=data.kind==='node' && (data.icon ? (data.icon.startsWith('@')?data.icon.slice(1):'') : 'server');
+ if(data.id==='flashpoint'){
+  mark.dataset.playBrand='flashpoint';
+  const img=node('img');img.src='icons/brands/flashpoint.svg';img.alt='';img.decoding='async';mark.replaceChildren(img);
+ }else {
+  const id=({yt:'youtube',music:'applemusic',apple:'appletv',hbo:'max'})[data.id]||data.id;
+  const path=id&&Object.hasOwn(APP_GLYPHS,id)?APP_GLYPHS[id]:(workIcon&&Object.hasOwn(WORK_GLYPHS,workIcon)?WORK_GLYPHS[workIcon][1]:null);
+  if(path)mark.replaceChildren(smallGlyph(path));
  }
  mark.setAttribute('aria-hidden','true');
  a.append(mark,node('span',data.name,'title26'));
@@ -48,7 +111,7 @@ function makeTile(data){
  return a;
 }
 function render(id){
- const seed=(P.BUILTIN[id]||[]).map(([,name,url,icon,color])=>({name,url,icon,color,builtin:true}));
+ const seed=(P.BUILTIN[id]||[]).map(([id,name,url,icon,color])=>({id,name,url,icon,color,builtin:true}));
  const extras=[...tab(id).shortcuts];
  if(id==='work')for(const [name,url] of Object.entries(tab(id).slots||{}))if(url&&!extras.some(x=>x.name===name&&x.url===url))extras.push({name,url,kind:'node'});
  const items=[...seed,...extras.filter(x=>!x.hidden)];
@@ -66,6 +129,10 @@ function switchTab(id){
 for(const id of Object.keys(keys)){keys[id].onclick=()=>switchTab(id);ElysiumTileFit(grids[id],id)}
 function setTheme(){
  const theme=modes.some(x=>x[0]===pref('theme'))?pref('theme'):'abyss';
+ const extra=morePalettes.find(x=>x[0]===theme),style=document.body.style;
+ for(const [i,key] of ['--left','--right','--ice'].entries()){
+  if(extra)style.setProperty(key,extra[i+2]);else style.removeProperty(key);
+ }
  document.body.dataset.theme=theme;
 }
 function setScope(){const b=$('#scope'),on=pref('library');b.setAttribute('aria-label','Search scope: '+(on?'Our services':'Open web'));b.title=b.getAttribute('aria-label');b.setAttribute('aria-pressed',String(on));icon(b,on?'services':'web')}
@@ -84,6 +151,74 @@ $('#search').onsubmit=e=>{
 const settings=$('#settings'), content=$('#settingsContent');
 let editing='work';
 const label=(caption,el)=>{const l=node('label');l.append(el,document.createTextNode(' '+caption));return l};
+const wizard=node('dialog');wizard.id='workWizard36';wizard.setAttribute('aria-labelledby','workWizardTitle36');document.body.append(wizard);
+const labels36={
+ server:'Home server',nas:'NAS',vm:'Hypervisor',net:'Network dashboard',dock:'Containers',stats:'Uptime monitor',
+ ai:'Local AI console',term:'Remote desktop',media:'Media server',files:'File browser',router:'Router console',
+ power:'Power monitoring',camera:'Cameras',dns:'DNS dashboard',game:'Game server'
+};
+function openWorkWizard(){
+ let step=1,selected=new Set(),draft=Object.create(null),saved=false;
+ settings.close();
+ function draw(){
+  const header=node('header'),title=node('h2','Work setup');title.id='workWizardTitle36';title.tabIndex=-1;
+  header.append(title,btn('Cancel',()=>wizard.close()));
+  const progress=node('p',['1 / 3 · Choose services','2 / 3 · Enter shortcuts','3 / 3 · Review and add'][step-1],'wizardStep36');
+  const info=node('p',step===1?'Pick what you want on your Work tab. Nothing is added until you finish.':
+   step===2?'Paste an HTTP or HTTPS dashboard address for each tile. Elysium stores links locally; it doesn’t scan your network or sign in.':
+   'These tiles will be added to your Work tab. Existing tiles and settings stay as they are.');
+  const status=node('p',null,'status26');status.setAttribute('role','status');
+  const form=node('form',null,'wizardForm36'),body=node('div',null,'wizardBody36'), actions=node('div',null,'actions26');
+  function duplicate(items){return new Set(items.map(x=>x.url)).size<items.length}
+  function clean(){return [...selected].map(id=>({name:draft[id].name.trim(),url:P.url(draft[id].url),icon:'@'+id,kind:'node'}))}
+  if(step===1){
+   const choices=node('div',null,'wizardChoices36');
+   for(const [id,[caption,path]] of Object.entries(WORK_GLYPHS)){
+    const b=btn(caption,()=>{if(selected.has(id))selected.delete(id);else selected.add(id);b.setAttribute('aria-pressed',String(selected.has(id)));next.disabled=!selected.size});
+    b.prepend(smallGlyph(path));b.setAttribute('aria-pressed',String(selected.has(id)));choices.append(b);
+   }
+   body.append(choices);
+  }else if(step===2){
+   for(const id of selected){
+    const x=draft[id] ||= {name:labels36[id],url:''},group=node('fieldset',null,'wizardCard36');
+    const legend=node('legend',WORK_GLYPHS[id][0]);legend.prepend(smallGlyph(WORK_GLYPHS[id][1]));
+    const name=node('input'),url=node('input');name.value=x.name;name.required=true;name.maxLength=60;name.setAttribute('aria-label',WORK_GLYPHS[id][0]+' name');
+    url.value=x.url;url.required=true;url.type='url';url.placeholder='https://';url.maxLength=1600;url.setAttribute('aria-label',WORK_GLYPHS[id][0]+' URL');
+    name.oninput=()=>{x.name=name.value};url.oninput=()=>{x.url=url.value;url.setCustomValidity('')};
+    const l1=node('label','Tile name'),l2=node('label','Service URL');l1.append(name);l2.append(url);group.append(legend,l1,l2);body.append(group);
+   }
+  }else{
+   const list=node('ul',null,'wizardReview36');
+   for(const item of clean()){
+    const li=node('li');li.append(smallGlyph(WORK_GLYPHS[item.icon.slice(1)][1]),node('strong',item.name),node('small',new URL(item.url).host));list.append(li);
+   }
+   body.append(list);
+  }
+  if(step>1)actions.append(btn('Back',()=>{step--;draw()}));
+  const next=node('button',step===3?'Add to Work':'Continue');next.type='submit';next.disabled=step===1&&!selected.size;actions.append(next);
+  form.onsubmit=e=>{
+   e.preventDefault();
+   if(step===2){
+    const items=clean();
+    if(items.some(x=>!x.name||!x.url)){status.textContent='Use a short name and a valid HTTP(S) URL without credentials.';return}
+    if(duplicate(items)){status.textContent='Each tile needs a different address.';return}
+   }
+   if(step<3){step++;draw();return}
+   try{
+    const next=structuredClone(profile),t=next.tabs.find(x=>x.id==='work');
+    const oldUrls=new Set([...t.shortcuts.map(x=>x.url),...Object.values(t.slots||{})]);
+    const fresh=clean().filter(x=>!oldUrls.has(x.url));
+    if(!fresh.length){status.textContent='These addresses are already on your Work tab. No duplicates added.';return}
+    t.shortcuts.push(...fresh);t.enabled=true;store(next);saved=true;wizard.close();switchTab('work');
+    keys.work.focus({preventScroll:true});
+   }catch(err){status.textContent=err.message}
+  };
+  form.append(body,actions);wizard.replaceChildren(header,progress,info,form,status);
+  title.focus({preventScroll:true});
+ }
+ wizard.addEventListener('close',()=>{if(!saved){openSettings('work');document.getElementById('workWizardLaunch36')?.focus()}},{once:true});
+ wizard.showModal();draw();
+}
 function openSettings(id='work'){
  editing=id;content.replaceChildren();
  const status=node('p',null,'status26');status.setAttribute('role','status');
@@ -91,9 +226,13 @@ function openSettings(id='work'){
  enabled.onchange=()=>{tab('work').enabled=enabled.checked;store();switchTab(active);status.textContent=enabled.checked?'Work enabled.':'Work hidden.'};
  const opts=node('div',null,'panel26');
  const delay=node('input');delay.type='number';delay.min='1';delay.max='180';delay.value=pref('delay');
- delay.setAttribute('aria-label','Idle delay in minutes');delay.onchange=()=>{if(delay.reportValidity()){profile.settings.delay=Number(delay.value);store();scheduleIdle()}};
+ delay.setAttribute('aria-label','Idle delay in minutes');delay.onchange=()=>{if(delay.reportValidity()){profile.settings.delay=Number(delay.value);store();scheduleIdle(true)}};
  const clock=node('input');clock.type='checkbox';clock.checked=pref('military');clock.onchange=()=>{profile.settings.military=clock.checked;store();setClock()};
- opts.append(label('Enable Work',enabled),label('Idle delay (min)',delay),label('24-hour time',clock));
+ const effects=node('select');effects.setAttribute('aria-label','Motion quality');
+ for(const [value,title] of [['adaptive','Adaptive'],['low','Low motion'],['balanced','Full motion'],['still','Still']])effects.add(new Option(title,value));
+ effects.value=Array.from(effects.options).some(o=>o.value===pref('effects'))?pref('effects'):'adaptive';
+ effects.onchange=()=>{profile.settings.effects=effects.value;store()};
+ opts.append(label('Enable Work',enabled),label('Idle delay (min)',delay),label('24-hour time',clock),label('Motion quality',effects));
  const chooser=node('select');chooser.setAttribute('aria-label','Tab to edit');
  for(const t of profile.tabs)chooser.add(new Option(t.label,t.id));
  chooser.value=editing;chooser.onchange=()=>openSettings(chooser.value);
@@ -131,7 +270,9 @@ function openSettings(id='work'){
   finally{file.value=''}
  };
  actions.append(btn('Export all tabs',()=>P.download(profile)),btn('Export this tab',()=>P.download(profile,editing)),btn('Import backup',()=>file.click()),file);
- content.append(opts,chooser,form,rows,actions,node('p','Backups can contain private shortcut addresses. They do not include browser history or passwords.'),status);
+ const wizardStart=btn('Set up Work tab',openWorkWizard);wizardStart.id='workWizardLaunch36';
+ content.append(opts,chooser,wizardStart);
+ content.append(form,rows,actions,node('p','Backups can contain private shortcut addresses. They do not include browser history or passwords.'),status);
  if(!settings.open)settings.showModal();
 }
 $('#setup').onclick=()=>openSettings(active==='work'?'work':active);
@@ -197,7 +338,8 @@ function idleCheck(){
  if(remaining>0){idleTime=setTimeout(idleCheck,Math.ceil(remaining));return}
  startIdle();
 }
-function scheduleIdle(){
+function scheduleIdle(reset=false){
+ if(reset===true){clearTimeout(idleTime);idleTime=0}
  if(!overlay.hidden||document.hidden)return;
  const delay=(Number(pref('delay'))||5)*60000;
  idleDue=performance.now()+delay;

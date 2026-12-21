@@ -1,5 +1,8 @@
 """Open Elysium in Brave, and register user-only launcher entry points."""
 import argparse
+import html
+import json
+import re
 import math
 import os
 from pathlib import Path
@@ -180,6 +183,208 @@ def make_shortcut(root,accent="b0e7f0"):
     raise ValueError("The launcher shortcut supports Windows and Linux.")
 
 
+
+
+def _valid_dns(name):
+    return len(name)<=253 and bool(re.fullmatch(r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?",name))
+
+
+def tailnet_candidates(data):
+    peers=data.get("Peer") or {}
+    if not isinstance(peers,dict):
+        return []
+    out=[]
+    for peer in peers.values():
+        if not isinstance(peer,dict) or not peer.get("Online"): continue
+        dns=str(peer.get("DNSName") or "").rstrip(".").lower()
+        if not (_valid_dns(dns) and dns.endswith(".ts.net")): continue
+        label=str(peer.get("HostName") or dns.split(".")[0])[:60]
+        out.append(dict(name=label,url="https://"+dns+"/",kind="Tailnet node · HTTPS address suggested",icon="@server"))
+    return out[:24]
+
+
+def _dns_name(msg,pos):
+    labels=[]; seen=set(); finish=None
+    while True:
+        if pos>=len(msg) or pos in seen or len(labels)>30: raise ValueError("Unexpected DNS name.")
+        seen.add(pos)
+        octet=msg[pos];pos+=1
+        if octet==0: return ".".join(labels),finish or pos
+        if octet&0xc0==0xc0:
+            if pos>=len(msg): raise ValueError("Incomplete DNS pointer.")
+            finish=finish or pos+1
+            pos=((octet&0x3f)<<8)|msg[pos];continue
+        if octet>63 or pos+octet>len(msg): raise ValueError("Incomplete DNS label.")
+        labels.append(msg[pos:pos+octet].decode("utf-8",errors="replace"));pos+=octet
+
+
+def _dns_records(msg):
+    if len(msg)<12: return []
+    _,flags,questions,answer,auth,extra=struct.unpack_from("!6H",msg)
+    if not flags&0x8000 or questions>32 or answer+auth+extra>160: return []
+    i=12;out=[]
+    try:
+        for _ in range(questions):
+            _,i=_dns_name(msg,i);i+=4
+        for _ in range(answer+auth+extra):
+            name,i=_dns_name(msg,i)
+            rtype,kind,ttl,n=struct.unpack_from("!HHIH",msg,i)
+            i+=10
+            if i+n>len(msg): return []
+            if ttl and kind&0x7fff==1:
+                if rtype==12: out.append((name.lower(),"ptr",_dns_name(msg,i)[0]))
+                if rtype==33 and n>=7: out.append((name.lower(),"srv",(struct.unpack_from("!H",msg,i+4)[0],_dns_name(msg,i+6)[0])))
+            i+=n
+    except (ValueError,struct.error,IndexError):
+        return []
+    return out
+
+
+def _mdns_candidates(records):
+    ptrs={name.lower():(ty,name) for ty,flag,name in records if flag=="ptr" and ty in ("_http._tcp.local","_https._tcp.local")}
+    srv={owner:v for owner,flag,v in records if flag=="srv"}
+    result=[]
+    for key,(ty,full) in ptrs.items():
+        if key not in srv: continue
+        port,target=srv[key];target=target.rstrip(".").lower()
+        if not (1<=port<=65535 and target.endswith(".local") and _valid_dns(target)): continue
+        sec=ty=="_https._tcp.local";proto="https" if sec else "http"
+        host=target if port==(443 if sec else 80) else f"{target}:{port}"
+        result.append(dict(name=full[:-(len(ty)+1)][:60] or target,url=f"{proto}://{host}/",
+                           kind="Advertised web service",icon="@dns"))
+    return result[:24]
+
+
+def discover_lan():
+    # A bounded DNS-SD multicast query for HTTP(S) advertisements only. No
+    # port scans, individual host queries, service fetches, TXT or credentials.
+    import socket
+    import time
+    names=("_http._tcp.local","_https._tcp.local")
+    q=lambda n:b"".join(bytes([len(x)])+x.encode("ascii") for x in n.split("."))+b"\0"+struct.pack("!HH",12,0x8001)
+    packet=struct.pack("!6H",0,0,2,0,0,0)+b"".join(map(q,names))
+    records=[]
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM,socket.IPPROTO_UDP) as sock:
+        sock.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_TTL,255)
+        sock.bind(("",0))
+        sock.sendto(packet,("224.0.0.251",5353))
+        end=time.monotonic()+1.6
+        for _ in range(75):
+            remaining=end-time.monotonic()
+            if remaining<=0: break
+            sock.settimeout(remaining)
+            try: data,_=sock.recvfrom(8192)
+            except socket.timeout: break
+            records.extend(_dns_records(data))
+    return _mdns_candidates(records)
+
+
+def discover_express():
+    choices,notes=[],[]
+    tail=shutil.which("tailscale") or shutil.which("tailscale.exe")
+    if not tail and os.name=="nt" and os.environ.get("ProgramFiles"):
+        candidate=Path(os.environ["ProgramFiles"])/"Tailscale/tailscale.exe"
+        if candidate.is_file(): tail=str(candidate)
+    if tail:
+        try:
+            res=subprocess.run([tail,"status","--json"],capture_output=True,text=True,timeout=4,check=True)
+            choices.extend(tailnet_candidates(json.loads(res.stdout)))
+        except (ValueError,OSError,subprocess.SubprocessError):
+            notes.append("Tailscale is installed, but its local device list wasn’t available.")
+    try: choices.extend(discover_lan())
+    except OSError: notes.append("LAN advertisements weren’t readable on this interface.")
+    by_url={c["url"]:c for c in choices}
+    return list(by_url.values())[:24],notes
+
+
+WELCOME_THEMES = {
+    "abyss":"Abyss","obsidian":"Obsidian","stygian":"Stygian","glacier":"Glacier","viridian":"Viridian",
+    "blackout":"Total Blackout","prism":"Midnight Prism","ember":"Ember Glass","ultraviolet":"Ultraviolet",
+    "meridian":"Blue Meridian","seafoam":"Sea Glass","obsidian-gold":"Obsidian Gold","rose-quartz":"Rose Quartz",
+    "black-ice":"Black Ice","lunar":"Lunar Graphite","hematite":"Hematite","deep-jade":"Deep Jade","twilight":"Twilight Mirror",
+}
+
+
+def welcome_form(nonce, values=None, found=None, notes=(), results=False):
+    values=values or {}
+    one=lambda k:values.get(k,[""])[0]
+    choose=lambda current,target: " selected" if current==target else ""
+    check=lambda n: " checked" if one(n)=="on" else ""
+    out=(f'<form class="welcome" method="post" action="/welcome-save"><input type="hidden" name="token" value="{nonce}">'
+         '<fieldset><legend>1. Look and layout</legend><label>Default theme <select name="theme">')
+    out+="".join(f'<option value="{k}"{choose(one("theme"),k)}>{v}</option>' for k,v in WELCOME_THEMES.items())
+    out+=f'</select></label><label><input type="checkbox" name="work"{check("work")}> Enable the optional Work tab</label></fieldset>'
+    out+='<fieldset><legend>2. Shortcuts <span>optional</span></legend><p>Add up to three now. You can add more in Settings.</p>'
+    for i in range(3):
+        out+=f'<div class="shortcut"><label>Tab<select name="tab{i}">'
+        out+="".join(f'<option value="{v}"{choose(one("tab"+str(i)),v)}>{v.title()}</option>' for v in ("watch","play","work"))
+        out+=(f'</select></label><label>Name<input name="name{i}" maxlength="60" value="{html.escape(one("name"+str(i)))}"></label>'
+              f'<label>Address<input name="url{i}" type="url" placeholder="https://" maxlength="800" value="{html.escape(one("url"+str(i)))}"></label></div>')
+    out+='</fieldset><fieldset><legend>Express Work setup <span>optional</span></legend>'
+    out+=('<p>Looks at already-connected Tailscale devices and asks your LAN for advertised HTTP(S) services. '
+          'No port sweeps, sign-ins or key changes. Check only the services and nodes you want.</p>'
+          '<button type="submit" formaction="/welcome-discover" formnovalidate>Find nodes and advertised services</button>')
+    for note in notes: out+='<p>'+html.escape(note)+'</p>'
+    if results and not found: out+='<p>No advertised web services or online tailnet devices found. You can enter addresses above.</p>'
+    if found:
+        for i,item in enumerate(found):
+            out+=(f'<label><input type="checkbox" name="found" value="{i}"> '
+                  f'{html.escape(item["name"])} <small>{html.escape(item["kind"])} · {html.escape(item["url"])}</small></label>')
+        out+='<p>Selected suggestions enable Work. Node addresses are suggestions, not verified dashboards.</p>'
+    out+='</fieldset><fieldset><legend>3. Add-ons <span>optional</span></legend>'
+    out+=f'<label><input type="checkbox" name="play"{check("play")}> Install and link the supported Play clients</label>'
+    out+='<p>Uses WinGet or Flathub for local game clients. Console pairing and Flashpoint are separate.</p>'
+    out+=f'<label><input type="checkbox" name="helper"{check("helper")}> Show the Elysium Helper extension setup</label>'
+    out+='<p>Helpful for optional watch history and search features. Brave requires you to load an unpacked extension yourself.</p>'
+    return out+'</fieldset><button type="submit">Finish setup and open Elysium</button></form>'
+
+
+def seed_profile(root, app, values, found=()):
+    from urllib.parse import urlsplit,parse_qsl,urlencode,urlunsplit
+    from elysium_update import atomic,regular
+    one=lambda k:values.get(k,[""])[0]
+    theme=one("theme") or "abyss"
+    if theme not in WELCOME_THEMES:
+        raise ValueError("Select a listed theme.")
+    tabs={k:{"id":k,"label":k.title(),"enabled":k!="work" or one("work")=="on","shortcuts":[]}
+          for k in ("watch","play","work")}
+    for i in range(3):
+        name,url,key=one(f"name{i}").strip(),one(f"url{i}").strip(),one(f"tab{i}")
+        if not (name or url):
+            continue
+        if not name or len(name)>60 or not url or len(url)>800 or key not in tabs:
+            raise ValueError(f"Shortcut {i+1}: enter a name, address and tab.")
+        u=urlsplit(url)
+        if u.scheme not in ("http","https") or not u.hostname or u.username or u.password:
+            raise ValueError(f"Shortcut {i+1}: use an HTTP(S) address without credentials.")
+        q=[(k,v) for k,v in parse_qsl(u.query,keep_blank_values=True)
+           if not re.search(r'token|secret|password|api[-_]?key|session|auth|access[-_]?key|^key$|^code$|^sig(nature)?$',k,re.I)]
+        safe=urlunsplit((u.scheme,u.netloc,u.path,urlencode(q),""))
+        tabs[key]["shortcuts"].append(dict(name=name,url=safe,icon="",kind="node" if key=="work" else "link"))
+        tabs[key]["enabled"]=True
+    existing={r["url"] for r in tabs["work"]["shortcuts"]}
+    for v in values.get("found",[]):
+        if not re.fullmatch(r"[0-9]{1,2}",v) or int(v)>=len(found):
+            raise ValueError("The discovery results changed. Run Express discovery again.")
+        item=found[int(v)]
+        if item["url"] not in existing:
+            tabs["work"]["shortcuts"].append(dict(name=item["name"],url=item["url"],icon=item["icon"],kind="node"))
+            existing.add(item["url"]);tabs["work"]["enabled"]=True
+    marker=regular(root/".elysium-welcome.pending")
+    path=regular(app/"setup-profile.js")
+    # Install-time seed only. Never touch an existing browser profile or reusable backup.
+    profile={"format":"elysium.tabs","version":1,"tabs":list(tabs.values()),"settings":{"theme":theme}}
+    literal=json.dumps(json.dumps(profile,ensure_ascii=True),ensure_ascii=True)
+    atomic(path,f"window.ElysiumSetup = JSON.parse({literal});\n".encode())
+    marker.unlink()
+    return one("play")=="on",one("helper")=="on"
+
+
+def open_in_brave(target):
+    command=find_brave()
+    if not command: raise ValueError("Brave is not installed.")
+    flags={"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}
+    subprocess.Popen([*command, target],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ensure",action="store_true",required=True)

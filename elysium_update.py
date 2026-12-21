@@ -222,12 +222,16 @@ def serve(root, channel):
     play_job = None
     play_lines = []
     restart = False
+    extension_help = False
+    found = []
+    discovery_notes = []
+    discovery_ran = False
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
-        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0"):
+        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None):
             form = lambda cmd, label: (f'<form method="post" action="/{cmd}"><input type="hidden" name="token" value="{nonce}">'
                                        f'<button type="submit">{label}</button></form>')
             main = form(*action) if action else form("check", "Check GitHub for updates")
@@ -251,7 +255,23 @@ def serve(root, channel):
                         '<p>Starts the local helper and opens Elysium in your existing Brave browser profile. '
                         'No changes to the default browser or sign-in.</p>')
                 undo = ""
-            heading = "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
+            if welcome:
+                import desktop_tools
+                undo=""
+                if (install.root / ".elysium-welcome.pending").is_file():
+                    main=desktop_tools.welcome_form(nonce,values,found,discovery_notes,discovery_ran)
+                else:
+                    main='<p>Your first-run setup is complete. Return to the Elysium tab to start using it.</p>'
+                    main+=form("welcome-open","Open Elysium")
+                    if extension_help:
+                        folder=html.escape(str(install.app/"Results"))
+                        main+=(f'<h2>Elysium Helper</h2><p>Open Brave Extensions, turn on Developer mode, then select '
+                               f'<strong>Load unpacked</strong> and choose <code>{folder}</code>. '
+                               'In the extension details, enable <strong>Allow access to file URLs</strong>.</p>')
+                        main+=form("welcome-extension","Open Brave Extensions")
+                    if play_lines or (play_job is not None and play_job.is_alive()):
+                        main+='<p><a href="/play">View Play software setup progress</a></p>'
+            heading = "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
             label = "Private edition (shared components only)" if channel == "private" else "Public edition"
             body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
                     f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
@@ -262,11 +282,16 @@ def serve(root, channel):
                     'box-shadow:inset 0 1px #f2fbff30,0 16px 45px #0006}h1{margin-top:0}p{overflow-wrap:anywhere}'
                     'button{background:linear-gradient(#c2e8ff28,#1f385178 48%,#10253c88 49%);'
                     'color:inherit;border:1px solid var(--accent);border-radius:12px;padding:.7em 1em;margin:.45em 0;'
-                    'font:inherit}button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}a{color:var(--accent)}</style>'
+                    'font:inherit}button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}a{color:var(--accent)}.welcome fieldset{border:1px solid #aadefa55;border-radius:12px;margin:1rem 0;padding:1rem}'
+                    'legend{padding:0 .4em}legend span{font-size:.78em;color:#c6d4e0}.welcome label{display:block;margin:.45em 0}'
+                    'input:not([type=checkbox]),select{width:100%;max-width:100%;box-sizing:border-box;color:inherit;background:#13243b;'
+                    'border:1px solid #94cde766;border-radius:8px;padding:.44em;font:inherit}'
+                    '.shortcut{display:grid;grid-template-columns:1fr 1.3fr 1.8fr;gap:8px;border-top:1px solid #aadefa33}'
+                    '@media(max-width:600px){.shortcut{grid-template-columns:1fr}}code{overflow-wrap:anywhere}</style>'
                     f'<main><h1>{heading}</h1><p>{label} · v{install.version}</p>'
                     f'<p>Install: {html.escape(str(install.root))}</p>'
                     f'<p role="status">{html.escape(message)}</p>{main}{undo}'
-                    + ('' if desktop else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
+                    + ('' if (desktop or welcome) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
             self.send_response(code)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                          ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
@@ -281,11 +306,11 @@ def serve(root, channel):
 
         def do_GET(self):
             u = urlsplit(self.path)
-            if not self.good_host() or u.path not in ("/", "/play", "/desktop"):
+            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome"):
                 self.send_error(404)
                 return
             accent = self.accent(u.query)
-            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent)
+            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome")
 
         @staticmethod
         def accent(value):
@@ -296,23 +321,54 @@ def serve(root, channel):
             return a.lower() if re.fullmatch(r"[0-9a-fA-F]{6}",a) else "b0e7f0"
 
         def do_POST(self):
-            nonlocal chosen, play_job, restart
+            nonlocal chosen, play_job, restart, extension_help, found, discovery_notes, discovery_ran
             if not self.good_host() or self.headers.get("Origin") != origin:
                 self.send_error(403)
                 return
             try:
                 n = int(self.headers.get("Content-Length", "0"))
-                if not 0 < n < 512:
+                if not 0 < n < (12000 if self.path in ("/welcome-save","/welcome-discover") else 512):
                     raise ValueError()
                 form = self.rfile.read(n).decode()
-                token = parse_qs(form, max_num_fields=2).get("token", [""])[0]
+                token = parse_qs(form, max_num_fields=44).get("token", [""])[0]
                 if not compare_digest(token.encode(), nonce.encode()):
                     raise ValueError()
             except (ValueError, UnicodeError):
                 self.send_error(403)
                 return
             try:
-                if self.path == "/desktop-create":
+                if self.path=="/welcome-discover":
+                    if channel!="public" or not (install.root/".elysium-welcome.pending").is_file():
+                        self.send_error(409);return
+                    import desktop_tools
+                    values=parse_qs(form,max_num_fields=44,keep_blank_values=True)
+                    found,discovery_notes=desktop_tools.discover_express()
+                    discovery_ran=True
+                    self.page(f"Found {len(found)} local suggestions. Review before adding them.",welcome=True,values=values)
+                elif self.path=="/welcome-save":
+                    if channel!="public" or not (install.root/".elysium-welcome.pending").is_file():
+                        self.send_error(409)
+                        return
+                    import desktop_tools
+                    values=parse_qs(form,max_num_fields=44,keep_blank_values=True)
+                    try:
+                        selected,extension_help=desktop_tools.seed_profile(install.root,install.app,values,found)
+                        if selected and (play_job is None or not play_job.is_alive()):
+                            import play_setup
+                            play_lines.clear()
+                            play_job=Thread(target=play_setup.setup,args=(install,play_lines.append),daemon=True)
+                            play_job.start()
+                        desktop_tools.open_in_brave((install.app/"Elysium.html").as_uri())
+                        self.page("Setup saved.",welcome=True)
+                    except (ValueError,OSError,subprocess.SubprocessError) as err:
+                        self.page(str(err),welcome=True,values=values)
+                elif self.path in ("/welcome-open","/welcome-extension"):
+                    if (install.root/".elysium-welcome.pending").is_file():
+                        self.send_error(409);return
+                    import desktop_tools
+                    desktop_tools.open_in_brave("brave://extensions" if self.path=="/welcome-extension" else (install.app/"Elysium.html").as_uri())
+                    self.page("Opened Brave.",welcome=True)
+                elif self.path == "/desktop-create":
                     import desktop_tools
                     accent=self.accent(form)
                     try:

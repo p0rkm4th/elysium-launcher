@@ -13,3 +13,5 @@ Elysium-*-tabs.json
 .elysium-launcher-backup-*/
 elysium-helper.log
 Elysium-*.ico
+
+.elysium-welcome.pending

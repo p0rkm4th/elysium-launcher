@@ -51,7 +51,9 @@ def main():
                 proc.terminate()
             raise ValueError("Settings helper did not answer. See elysium-helper.log in this folder.")
     if not args.no_open:
-        subprocess.Popen([*command,entry.as_uri()],cwd=ROOT,stdin=subprocess.DEVNULL,
+        pending=ROOT/".elysium-welcome.pending"
+        target=(f"http://127.0.0.1:{PORTS[channel]}/welcome" if channel=="public" and pending.is_file() else entry.as_uri())
+        subprocess.Popen([*command,target],cwd=ROOT,stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**detach())
     print("Elysium launcher and settings helper are ready.")
 

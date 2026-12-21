@@ -33,6 +33,20 @@ To add the new desktop launcher, follow [the one-time v35 launcher upgrade](UPDA
 It keeps the app path and profile untouched. Do not target a private install
 with the public setup scripts.
 
+### First-run setup
+
+A fresh install opens **Welcome to Elysium** in Brave. Choose a base theme,
+leave Work hidden or enable it, and add up to three shortcuts. The optional
+Play step installs and links supported clients for you. The optional Helper
+step shows how to load the included extension in Brave; a website cannot
+silently install an unpacked extension. Skip either add-on and set it up
+later. No LAN probing or account credentials are needed.
+
+**Settings → Set up Work tab** is a guided editor for homelab dashboards.
+It offers generic icons for servers, NAS, VMs, containers, routing, monitoring,
+local AI, media, and more. Enter your own dashboard URLs; the wizard shows
+a review and adds only new addresses. Work setup and imported tabs stay local.
+
 ### Make a launcher
 
 In Brave, open **Settings → Set up launcher**. On Windows, create or refresh
@@ -125,3 +139,16 @@ Open Elysium using the included Windows or Linux launcher and choose **Settings 
 Use **Settings → Set up Play apps** to install and link the supported local
 clients from WinGet or stable Flathub. See [Play setup](PLAY.md) for browser
 tiles, Flashpoint, console pairing, and the optional nine-game Starter Arcade.
+
+### Express discovery (during public setup)
+
+Choose **Find nodes and advertised services** in the first-run wizard if
+you want suggestions. It reads your existing Tailscale client inventory and
+asks the LAN for standard DNS-SD HTTP/HTTPS advertisements. It's optional,
+does not sweep ports or check logins, and only adds selected shortcuts.
+An advertised dashboard may still need sign-in in Brave. Unadvertised
+services can always be entered by URL.
+
+Elysium does not ask for SSH passwords, log into discovered hosts, or install
+their keys. Use your existing OpenSSH workflow for SSH keys on hosts you
+administer; dashboards do not need SSH key access.
