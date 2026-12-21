@@ -30,3 +30,11 @@ The Classic Deck test showed zero live CSS animations. Texture previews are
 built once, only when expanded. Wallpaper Engine import is on demand and
 copies one static snapshot; it does not poll, start a second renderer, or
 add a video decode loop.
+
+v37 adds no idle or hidden canvas frames: in three alternating 4K trials,
+both v36 and v37 drew zero idle/hidden frames and the same 28 motion frames
+and 3,967,488 canvas pixels per motion window. Median renderer task time over
+that 4.6-second window was 36.6 ms on v36 and 44.3 ms on the v37 texture build.
+These brief software-rendered trials do not show a CPU reduction and aren't a
+hardware power measurement. The optional palette samples one 24×16 thumbnail
+per changed image; selecting or leaving off the feature adds no frame loop.

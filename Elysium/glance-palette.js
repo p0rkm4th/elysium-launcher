@@ -191,30 +191,95 @@ function attachSurfaceTextures(){
 if(document.body)attachSurfaceTextures();
 
 function attachWallpaperSources37(){
- const modeKey='elysium.wallpaper.source.v1', imageKey='elysium.wallpaper.image.v1';
+ const modeKey='elysium.wallpaper.source.v1', imageKey='elysium.wallpaper.image.v1', adaptKey='elysium.wallpaper.adaptive.v1';
  const validImage=value=>typeof value==='string'&&value.length<2000000&&/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(value);
  const windows=/Windows/i.test(navigator.userAgent),privateEdition=!!document.querySelector('#adminSettings');
- let mode='theme',savedImage='',activeRequest=0;
+ let mode='theme',savedImage='',activeRequest=0,adaptive=false,activeSource='',sampledSource='',paletteCache=null,paletteEpoch=0;
  try{
   const selected=localStorage.getItem(modeKey);
   mode=selected||(windows&&window.ElysiumSetup?.settings?.wallpaperSource==='engine'?'engine':'theme');
   savedImage=localStorage.getItem(imageKey)||'';
+  adaptive=localStorage.getItem(adaptKey)==='1';
  }catch{}
  const css=document.createElement('style');css.textContent=`
  body[data-wall-source37]:not([data-theme="blackout"]):not(:has(#screen:not([hidden]))) {
    background-image:linear-gradient(#070c1680,#04070caf),var(--wallpaper-source37)!important;
    background-size:cover!important;background-repeat:no-repeat!important;background-position:center!important
  }
+ body[data-adaptive37]:not([data-theme="blackout"]) {
+   --base:var(--adaptive-base37)!important;--left:var(--adaptive-left37)!important;
+   --right:var(--adaptive-right37)!important;--ice:var(--adaptive-ice37)!important;--glow:var(--adaptive-glow37)!important
+ }
  .wallSources37 {margin:.65em 0;padding:.55em .8em;border:1px solid var(--aeroEdge,#8bc3ea50);border-radius:12px}
  .wallSources37 summary {cursor:pointer;color:var(--aeroInk,#f2f7ff);line-height:1.4}
  .wallSources37 p {margin:.55em 0;color:var(--aeroMuted,#dce5f0);font-size:.95em}
  .wallSourceButtons37 {display:flex;flex-wrap:wrap;gap:8px}
  .wallSourceButtons37 button {font-size:inherit;min-height:40px}
+ .wallAdaptive37 {display:flex;align-items:center;gap:.5em;margin-top:.7em}
  `;document.head.append(css);
- const summaries=[],status=[];
+ const summaries=[],status=[],toggles=[];
  function say(text){for(const elem of status)elem.textContent=text}
+ function sampledColors(img){
+  const c=document.createElement('canvas');c.width=24;c.height=16;
+  const context=c.getContext('2d',{willReadFrequently:true});
+  if(!context)return null;
+  context.drawImage(img,0,0,24,16);
+  const a=context.getImageData(0,0,24,16).data;
+  let all=[0,0,0],count=0;const bins=new Map();
+  for(let i=0;i<a.length;i+=4){
+   if(a[i+3]<128)continue;
+   const p=[a[i],a[i+1],a[i+2]];all=all.map((n,k)=>n+p[k]);count++;
+   const max=Math.max(...p),min=Math.min(...p),spread=max-min;
+   if(max<36||spread<19||min>228)continue;
+   // Group by normalized chroma so shadows and highlights of one color agree.
+   const band=p.map(v=>Math.round(4*(v-min)/spread)).join(','),group=bins.get(band)||{n:0,weight:0,sum:[0,0,0]};
+   group.weight+=spread;group.n++;group.sum=group.sum.map((n,k)=>n+p[k]);bins.set(band,group);
+  }
+  c.width=c.height=1;
+  if(!count)return null;
+  const groups=[...bins.values()].sort((a,b)=>b.weight-a.weight);
+  const dominant=groups[0]?.sum.map(x=>x/groups[0].n)||all.map(x=>x/count);
+  const second=groups.slice(1).find(g=>g.n>=5&&g.weight>=groups[0].weight*.17);
+  const nearby=second?second.sum.map(x=>x/second.n):mix(dominant,[158,169,182],.28);
+  const dark=[8,11,18],white=[239,245,251];
+  const hex=x=>'#'+x.map(n=>Math.round(n).toString(16).padStart(2,'0')).join('');
+  return {
+   base:hex(mix(dominant,dark,.93)),
+   left:hex(mix(dominant,dark,.77)),
+   right:hex(mix(nearby,dark,.79)),
+   // Preserve a bright focus ring and readable controls even on saturated photos.
+   ice:hex(mix(dominant,white,.73)),
+   glow:hex(mix(nearby,white,.57)),
+  };
+ }
+ function setPalette(p){
+  if(p){
+   for(const [key,value] of Object.entries(p))document.body.style.setProperty('--adaptive-'+key+'37',value);
+   document.body.dataset.adaptive37='1';
+  }else{
+   delete document.body.dataset.adaptive37;
+   for(const key of ['base','left','right','ice','glow'])document.body.style.removeProperty('--adaptive-'+key+'37');
+  }
+  updateFavicon();
+ }
+ function applyAdaptive(){
+  const epoch=++paletteEpoch;
+  for(const toggle of toggles){toggle.checked=adaptive;toggle.disabled=!activeSource;}
+  if(!adaptive||!activeSource){setPalette(null);return}
+  if(sampledSource===activeSource&&paletteCache){setPalette(paletteCache);return}
+  const img=new Image(),source=activeSource;
+  img.onload=()=>{
+   if(epoch!==paletteEpoch)return;
+   try{
+    paletteCache=sampledColors(img);sampledSource=source;
+    setPalette(paletteCache);
+   }catch{setPalette(null);say('Could not sample this image. Your chosen palette is still active.');}
+  };
+  img.onerror=()=>{if(epoch===paletteEpoch)setPalette(null)};
+  img.src=source;
+ }
  function select(next,source){
-  mode=next;
+  mode=next;activeSource=(next==='theme'?'':source);
   try{localStorage.setItem(modeKey,next)}catch{}
   if(next==='theme'){
    delete document.body.dataset.wallSource37;document.body.style.removeProperty('--wallpaper-source37');
@@ -223,6 +288,7 @@ function attachWallpaperSources37(){
    document.body.style.setProperty('--wallpaper-source37','url("'+source+'")');
   }
   for(const s of summaries)s.textContent='Wallpaper source · '+({image:'Local image',engine:'Wallpaper Engine still',theme:'Theme default'})[mode];
+  applyAdaptive();
  }
  function loadEngine(){
   const request=++activeRequest;
@@ -261,6 +327,9 @@ function attachWallpaperSources37(){
   const details=document.createElement('details'),summary=document.createElement('summary');
   details.className='wallSources37';summaries.push(summary);
   summary.textContent='Wallpaper source · '+({image:'Local image',engine:'Wallpaper Engine still',theme:'Theme default'})[mode];
+  details.append(summary);
+  details.addEventListener('toggle',()=>{
+  if(!details.open||details.children.length>1)return;
   const bar=document.createElement('div');bar.className='wallSourceButtons37';
   const info=document.createElement('p');info.textContent='Optional. This changes the background only; your theme colors and texture stay separate.';
   const report=document.createElement('p');report.setAttribute('role','status');status.push(report);
@@ -273,7 +342,12 @@ function attachWallpaperSources37(){
    act('Wallpaper Engine setup',()=>window.open('http://127.0.0.1:'+(privateEdition?17661:17660)+'/wallpaper','_blank','noopener,noreferrer'));
    act('Use Wallpaper Engine still',loadEngine);
   }
-  details.append(summary,info,bar,pick,report);
+  const row=document.createElement('label'),toggle=document.createElement('input');
+  row.className='wallAdaptive37';toggle.type='checkbox';toggle.checked=adaptive;toggle.disabled=!activeSource;
+  toggle.onchange=()=>{adaptive=toggle.checked;try{localStorage.setItem(adaptKey,adaptive?'1':'0')}catch{}applyAdaptive();};
+  row.append(toggle,document.createTextNode(' Adapt colors to wallpaper'));toggles.push(toggle);
+  details.append(info,bar,row,pick,report);
+  });
   return details;
  }
  if(mode==='image'&&validImage(savedImage))select('image',savedImage);

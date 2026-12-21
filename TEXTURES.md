@@ -48,3 +48,10 @@ Wallpaper Engine does not provide an official [Linux desktop client](https://hel
 Use a local image on Linux or from any provider you already maintain.
 Wallpaper Engine handles wallpaper authoring and playback; Elysium's
 surface textures still control the launcher interface.
+
+For a custom wallpaper or imported still, **Adapt colors to wallpaper** is
+optional and off by default. Elysium samples a tiny thumbnail once on
+selection, derives restrained dark surfaces and a bright contrast accent,
+and applies those colors to the favicon and theme-reactive elements. There
+is no frame sampling or wallpaper polling. Turning it off restores the
+selected preset immediately; it does not change the texture.
