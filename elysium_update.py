@@ -231,7 +231,7 @@ def serve(root, channel):
         def log_message(self, *_):
             pass
 
-        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None):
+        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False):
             form = lambda cmd, label: (f'<form method="post" action="/{cmd}"><input type="hidden" name="token" value="{nonce}">'
                                        f'<button type="submit">{label}</button></form>')
             main = form(*action) if action else form("check", "Check GitHub for updates")
@@ -271,7 +271,15 @@ def serve(root, channel):
                         main+=form("welcome-extension","Open Brave Extensions")
                     if play_lines or (play_job is not None and play_job.is_alive()):
                         main+='<p><a href="/play">View Play software setup progress</a></p>'
-            heading = "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
+            if wallpaper:
+                undo=""
+                if os.name=="nt":
+                    main=form("wallpaper-capture","Import current Wallpaper Engine still")
+                    main+='<p>Keep Wallpaper Engine running and choose the wallpaper there. Then import or refresh its still here. Return to Elysium and select <strong>Use Wallpaper Engine still</strong>.</p>'
+                else:
+                    main='<p>Wallpaper Engine does not offer an official Linux desktop client. Return to Appearance and choose a local image instead.</p>'
+                main+='<p>Only a local raster image or the project’s still preview is copied; no wallpaper projects or scripts are opened. Your texture and palette stay separate.</p>'
+            heading = "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
             label = "Private edition (shared components only)" if channel == "private" else "Public edition"
             body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
                     f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
@@ -291,7 +299,7 @@ def serve(root, channel):
                     f'<main><h1>{heading}</h1><p>{label} · v{install.version}</p>'
                     f'<p>Install: {html.escape(str(install.root))}</p>'
                     f'<p role="status">{html.escape(message)}</p>{main}{undo}'
-                    + ('' if (desktop or welcome) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
+                    + ('' if (desktop or welcome or wallpaper) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
             self.send_response(code)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                          ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
@@ -306,11 +314,11 @@ def serve(root, channel):
 
         def do_GET(self):
             u = urlsplit(self.path)
-            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome"):
+            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper"):
                 self.send_error(404)
                 return
             accent = self.accent(u.query)
-            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome")
+            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper")
 
         @staticmethod
         def accent(value):
@@ -337,7 +345,15 @@ def serve(root, channel):
                 self.send_error(403)
                 return
             try:
-                if self.path=="/welcome-discover":
+                if self.path=="/wallpaper-capture":
+                    import desktop_tools
+                    try:
+                        desktop_tools.capture_engine_poster(install.app)
+                        msg="Still imported. Return to Elysium and select Use Wallpaper Engine still."
+                    except (OSError,ValueError,subprocess.SubprocessError) as err:
+                        msg="No wallpaper changed. "+str(err)
+                    self.page(msg,wallpaper=True)
+                elif self.path=="/welcome-discover":
                     if channel!="public" or not (install.root/".elysium-welcome.pending").is_file():
                         self.send_error(409);return
                     import desktop_tools
@@ -352,14 +368,21 @@ def serve(root, channel):
                     import desktop_tools
                     values=parse_qs(form,max_num_fields=44,keep_blank_values=True)
                     try:
-                        selected,extension_help=desktop_tools.seed_profile(install.root,install.app,values,found)
+                        poster=False;poster_note=""
+                        if os.name=="nt" and values.get("wallengine")==["on"]:
+                            try:
+                                desktop_tools.capture_engine_poster(install.app)
+                                poster=True
+                            except (OSError,ValueError,subprocess.SubprocessError) as err:
+                                poster_note=" Wallpaper Engine still not imported: "+str(err)
+                        selected,extension_help=desktop_tools.seed_profile(install.root,install.app,values,found,wallpaper=poster)
                         if selected and (play_job is None or not play_job.is_alive()):
                             import play_setup
                             play_lines.clear()
                             play_job=Thread(target=play_setup.setup,args=(install,play_lines.append),daemon=True)
                             play_job.start()
                         desktop_tools.open_in_brave((install.app/"Elysium.html").as_uri())
-                        self.page("Setup saved.",welcome=True)
+                        self.page("Setup saved."+poster_note,welcome=True)
                     except (ValueError,OSError,subprocess.SubprocessError) as err:
                         self.page(str(err),welcome=True,values=values)
                 elif self.path in ("/welcome-open","/welcome-extension"):

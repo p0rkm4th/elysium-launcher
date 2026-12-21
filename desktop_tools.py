@@ -336,10 +336,15 @@ def welcome_form(nonce, values=None, found=None, notes=(), results=False):
     out+='<p>Uses WinGet or Flathub for local game clients. Console pairing and Flashpoint are separate.</p>'
     out+=f'<label><input type="checkbox" name="helper"{check("helper")}> Show the Elysium Helper extension setup</label>'
     out+='<p>Helpful for optional watch history and search features. Brave requires you to load an unpacked extension yourself.</p>'
+    if os.name=="nt":
+        out+=f'<label><input type="checkbox" name="wallengine"{check("wallengine")}> Use a still from my active Wallpaper Engine wallpaper</label>'
+        out+='<p>Optional: needs Wallpaper Engine already open. No scene, script, or video renderer is started by Elysium.</p>'
+    else:
+        out+='<p>You can import a local image later in Appearance. Wallpaper Engine’s desktop integration needs Windows.</p>'
     return out+'</fieldset><button type="submit">Finish setup and open Elysium</button></form>'
 
 
-def seed_profile(root, app, values, found=()):
+def seed_profile(root, app, values, found=(), wallpaper=False):
     from urllib.parse import urlsplit,parse_qsl,urlencode,urlunsplit
     from elysium_update import atomic,regular
     one=lambda k:values.get(k,[""])[0]
@@ -374,6 +379,7 @@ def seed_profile(root, app, values, found=()):
     path=regular(app/"setup-profile.js")
     # Install-time seed only. Never touch an existing browser profile or reusable backup.
     profile={"format":"elysium.tabs","version":1,"tabs":list(tabs.values()),"settings":{"theme":theme}}
+    if wallpaper: profile["settings"]["wallpaperSource"]="engine"
     literal=json.dumps(json.dumps(profile,ensure_ascii=True),ensure_ascii=True)
     atomic(path,f"window.ElysiumSetup = JSON.parse({literal});\n".encode())
     marker.unlink()
@@ -385,6 +391,102 @@ def open_in_brave(target):
     if not command: raise ValueError("Brave is not installed.")
     flags={"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}
     subprocess.Popen([*command, target],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
+
+POSTER_NAME="wallpaper-engine-preview37.img"
+ENGINE_ID="431960"
+
+
+def engine_install_roots():
+    if os.name!="nt": return []
+    import winreg
+    found=[]
+    for hive,sub in ((winreg.HKEY_CURRENT_USER,r"Software\Valve\Steam"),(winreg.HKEY_LOCAL_MACHINE,r"Software\WOW6432Node\Valve\Steam")):
+        try:
+            with winreg.OpenKey(hive,sub) as key:
+                for prop in ("SteamPath","InstallPath"):
+                    try:
+                        value=winreg.QueryValueEx(key,prop)[0]
+                        if isinstance(value,str): found.append(Path(value))
+                    except OSError: pass
+        except OSError: pass
+    if os.environ.get("ProgramFiles(x86)"): found.append(Path(os.environ["ProgramFiles(x86)"])/"Steam")
+    for base in list(found):
+        config=base/"steamapps"/"libraryfolders.vdf"
+        if config.is_file() and config.stat().st_size<1024*1024:
+            try:
+                for library in re.findall(r'"path"\s+"([^"\r\n]+)"',config.read_text(encoding="utf-8",errors="replace")):
+                    found.append(Path(library.replace("\\\\","\\")))
+            except OSError: pass
+    return list(dict.fromkeys(x/"steamapps"/"common"/"wallpaper_engine" for x in found if x.is_absolute() and not str(x).startswith("\\\\")))
+
+
+def _contained(root,relative):
+    if not isinstance(relative,str) or not relative or len(relative)>512:
+        raise ValueError("Wallpaper Engine did not provide a usable preview file.")
+    candidate=(root/relative).resolve()
+    if root not in candidate.parents:
+        raise ValueError("Wallpaper preview escapes its project folder.")
+    return candidate
+
+
+def engine_poster_file(active):
+    from elysium_update import regular
+    # Windows paths from Wallpaper Engine only. Its HTML, JS and scenes are
+    # never opened or executed. Read at most one JSON and one raster file.
+    if not active.is_absolute() or str(active).startswith(("\\\\","//")):
+        raise ValueError("Wallpaper Engine did not return a local file.")
+    source=regular(active.resolve(strict=True))
+    image_types={".png",".jpg",".jpeg",".webp"}
+    if source.suffix.lower() in image_types: return source
+    project=source if source.name.lower()=="project.json" else source.parent/"project.json"
+    if not project.is_file():
+        raise ValueError("This wallpaper has no still preview. Choose a local image instead.")
+    project=regular(project)
+    if project.stat().st_size>128*1024:
+        raise ValueError("Wallpaper Engine project metadata is unexpectedly large.")
+    payload=json.loads(project.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload,dict): raise ValueError("Invalid Wallpaper Engine project metadata.")
+    for name in (payload.get("preview"),payload.get("file"),"preview.jpg","preview.png","preview.webp"):
+        if isinstance(name,str) and Path(name).suffix.lower() in image_types:
+            candidate=_contained(project.parent.resolve(),name)
+            if candidate.is_file():
+                return regular(candidate)
+    raise ValueError("This wallpaper has no still preview. Choose a local image instead.")
+
+
+def _static_poster(source):
+    limit=30*1024*1024
+    with source.open("rb") as f: data=f.read(limit+1)
+    if len(data)>limit: raise ValueError("The wallpaper preview exceeds 30 MiB.")
+    if data.startswith(b"\xff\xd8\xff"): return data
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and b"acTL" not in data: return data
+    if data.startswith(b"RIFF") and data[8:12]==b"WEBP" and b"ANIM" not in data and b"ANMF" not in data: return data
+    raise ValueError("Only non-animated JPG, PNG or WebP previews can be imported.")
+
+
+def capture_engine_poster(app):
+    if os.name!="nt": raise ValueError("Wallpaper Engine’s supported desktop app is Windows-only.")
+    from elysium_update import atomic
+    tasklist=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"tasklist.exe"
+    flags={"creationflags":subprocess.CREATE_NO_WINDOW}
+    chosen=None
+    for name in ("wallpaper64.exe","wallpaper32.exe"):
+        listing=subprocess.run([str(tasklist),"/FI",f"IMAGENAME eq {name}","/FO","CSV","/NH"],capture_output=True,timeout=4,**flags)
+        if listing.returncode or name.encode().lower() not in listing.stdout.lower(): continue
+        chosen=next((root/name for root in engine_install_roots() if (root/name).is_file() and not (root/name).is_symlink()),None)
+        if chosen is not None: break
+    if chosen is None:
+        raise ValueError("Open Wallpaper Engine from Steam, select a wallpaper, then try again.")
+    result=subprocess.run([str(chosen),"-control","getWallpaper"],cwd=chosen.parent,
+                          capture_output=True,timeout=8,check=True,**flags)
+    lines=result.stdout.decode("utf-8-sig",errors="replace").strip().splitlines()
+    if len(lines)!=1 or len(lines[0])>2048: raise ValueError("Wallpaper Engine did not return one wallpaper path.")
+    source=engine_poster_file(Path(lines[0].strip().strip('"')))
+    dest=app/POSTER_NAME
+    if dest.is_symlink() or (dest.exists() and not dest.is_file()):
+        raise ValueError("The Elysium wallpaper cache path is not a normal file.")
+    atomic(dest,_static_poster(source))
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ensure",action="store_true",required=True)

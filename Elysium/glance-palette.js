@@ -71,4 +71,226 @@ if(document.body){
  new MutationObserver(updateFavicon).observe(document.body,{attributes:true,attributeFilter:['data-theme']});
 }
 window.ElysiumGlance={colors,getLayers,actors};
+
+/* Surface textures only: no reads from the network, no animated overlays, no layout changes. */
+function attachSurfaceTextures(){
+ const key='elysium.surface.v1';
+ const styles=[
+  ['dark-aero','Dark Aero','Original clear glass and crisp reflections.','linear-gradient(155deg,#abcde65a,transparent 52%),#26354b'],
+  ['minimal','Minimal Matte','Flat panels, thin outlines, no sheen.','#252c35'],
+  ['industrial','Industrial','Ribbed steel and a sharp inset edge.','repeating-linear-gradient(0deg,#a4b4c424 0 1px,transparent 1px 4px),linear-gradient(#4e5960,#20282e)'],
+  ['cassette','Classic Deck','Square black bezels and a phosphor-green edge.','repeating-linear-gradient(0deg,#97f08b15 0 1px,transparent 1px 4px),linear-gradient(#262b27,#101711 50%,#132217)'],
+  ['silverline','Silverline','Winamp Modern-inspired brushed alloy and convex buttons.','repeating-linear-gradient(0deg,#d7e5f51e 0 1px,transparent 1px 3px),linear-gradient(#78899c,#303d52 48%,#1b2638 50%,#344b68)'],
+  ['bento','Carbon Bento','Dark stacked player panels and a cool electric edge.','linear-gradient(90deg,#43577f,transparent 4px),linear-gradient(180deg,#414550,#242632 45%,#191a22 46%,#282c40)'],
+  ['aqua','Aqua Capsules','Translucent jelly highlights and rounded controls.','linear-gradient(180deg,#d4f6ffbc 0%,#63bef88a 47%,#1880b4 49%,#257fa6 88%,#8ed5ff51)'],
+  ['luna','Blue Luna','Rounded early-2000s blue chrome with beveled buttons.','linear-gradient(#649cf5 0 8%,#3163ba 12% 43%,#1b4498 46% 96%,#4666a4 99%)'],
+  ['oxygen','Oxygen Graphite','Soft graphite contours and a narrow silver keyline.','radial-gradient(ellipse at 50% 0%,#929cab6b,transparent 60%),linear-gradient(#424b53,#202831)'],
+  ['ambiance','Amber Ambiance','Warm charcoal with copper edges and restrained highlights.','linear-gradient(180deg,#795143 0 7%,#423633 8% 52%,#282529 53%,#393035)'],
+ ];
+ const names=new Map(styles.map(row=>[row[0],row[1]]));
+ let selected='dark-aero';
+ try{const saved=localStorage.getItem(key);if(names.has(saved))selected=saved}catch{}
+ document.body.dataset.texture37=selected;
+ const staticCSS=`
+ [data-elysurfaces] {margin:.8em 0;border:1px solid var(--aeroEdge,#8bc3ea50);border-radius:12px;padding:.55em .8em}
+ [data-elysurfaces] summary {cursor:pointer;color:var(--aeroInk,#eef6ff);font-size:clamp(14px,2dvmin,20px);line-height:1.4}
+ [data-elysurfaces] p {margin:.55em 0;color:var(--aeroMuted,#d7deeb);font-size:clamp(13px,1.7dvmin,18px)}
+ .surfaceGrid37 {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,158px),1fr));gap:9px}
+ .surfaceGrid37 button {display:grid;gap:.27em;align-content:start;text-align:left;width:100%;padding:.55em;min-height:100%;
+   border-radius:9px;font-size:clamp(14px,1.75dvmin,19px);line-height:1.2;box-shadow:none}
+ .surfaceGrid37 i {display:block;min-height:27px;border:1px solid #cce5f654;border-radius:6px}
+ .surfaceGrid37 span {font-weight:700}
+ .surfaceGrid37 small {color:var(--aeroMuted,#dce3ee);font-size:.8em;line-height:1.25}
+ .surfaceGrid37 [aria-pressed="true"] {outline:2px solid var(--aeroFocus,#b0e7f0);outline-offset:-2px}
+ .surfaceGrid37 button:focus-visible,[data-elysurfaces] summary:focus-visible {outline:3px solid var(--aeroFocus,#b0e7f0);outline-offset:2px}
+ body[data-texture37]:where(:not([data-texture37="dark-aero"])) {
+   --s37-tint:var(--ice,#b0e7f0);--s37-stroke:color-mix(in srgb,var(--s37-tint) 62%,transparent);
+   --s37-shade:color-mix(in srgb,var(--base,#0c111f) 72%,#141821);
+   --s37-raised:color-mix(in srgb,var(--left,#2e4570) 44%,#20232a);
+   --s37-radius:9px;--s37-inset:inset 0 1px #ffffff45,inset 0 -1px #000a;
+   --s37-face:linear-gradient(var(--s37-raised),var(--s37-shade));--s37-edge:var(--s37-stroke)
+ }
+ body[data-texture37="minimal"] {--s37-face:var(--s37-shade);--s37-inset:none;--s37-radius:7px}
+ body[data-texture37="industrial"] {--s37-face:repeating-linear-gradient(0deg,#d4e2ed13 0 1px,transparent 1px 4px),linear-gradient(180deg,var(--s37-raised),#21272c);--s37-radius:4px}
+ body[data-texture37="cassette"] {--s37-face:repeating-linear-gradient(0deg,#98f29110 0 1px,transparent 1px 4px),linear-gradient(180deg,#232e25,#101711 51%,#172218 53%);--s37-edge:#8fc587;--s37-radius:2px;--s37-inset:inset 0 1px #b2d6a947,inset 0 0 0 2px #0c0f0d}
+ body[data-texture37="silverline"] {--s37-face:repeating-linear-gradient(0deg,#f5f7ff18 0 1px,transparent 1px 3px),linear-gradient(180deg,#8697ae88 0%,var(--s37-raised) 47%,#1c2c42 49%,#334560 98%);--s37-radius:11px}
+ body[data-texture37="bento"] {--s37-face:linear-gradient(90deg,var(--s37-stroke),transparent 3px),linear-gradient(180deg,var(--s37-raised),#22242e 50%,#191b25 51%,#292b39);--s37-radius:5px}
+ body[data-texture37="aqua"] {--s37-face:linear-gradient(180deg,#d6efff70,var(--s37-raised) 47%,var(--s37-shade) 49%,var(--s37-raised) 91%,#c3edff48);--s37-radius:23px;--s37-inset:inset 0 2px #effaff67,inset 0 -2px #07377769}
+ body[data-texture37="luna"] {--s37-face:linear-gradient(180deg,#93b6f680 0 8%,#324f8a 11%,var(--s37-raised) 48%,#194080 51%,#1c335b 98%);--s37-radius:13px;--s37-edge:#9abcfa}
+ body[data-texture37="oxygen"] {--s37-face:radial-gradient(ellipse at 50% 0,#d4deeb56,transparent 62%),linear-gradient(180deg,#343e48,var(--s37-shade));--s37-radius:10px}
+ body[data-texture37="ambiance"] {--s37-face:linear-gradient(180deg,#98664b 0 3px,#4a3938 3px,var(--s37-shade) 73%,#373031);--s37-edge:#d2a07d;--s37-radius:7px}
+ body[data-texture37]:not([data-texture37="dark-aero"]) :is(main>header>nav,main>footer,dialog,input:not([type=checkbox]),select,button):not([data-surface37]) {
+   background:var(--s37-face)!important;box-shadow:var(--s37-inset)!important;
+   border-color:var(--s37-edge)!important;border-radius:var(--s37-radius)!important
+ }
+ body[data-texture37]:not([data-texture37="dark-aero"]) button[aria-pressed="true"]:not([data-surface37]) {
+   background:linear-gradient(color-mix(in srgb,var(--s37-tint) 28%,var(--s37-raised)),var(--s37-shade))!important;
+   border-color:var(--s37-tint)!important
+ }
+ body[data-texture37]:not([data-texture37="dark-aero"]) :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button):not(.empty26)>:is(span,svg):first-child {
+   background:var(--s37-face)!important;box-shadow:var(--s37-inset)!important;
+   border-color:var(--s37-edge)!important;border-radius:var(--s37-radius)!important
+ }
+ body[data-texture37]:not([data-texture37="dark-aero"]) :is(button,a,input,summary,select):focus-visible {
+   outline-color:var(--aeroFocus,#c2edff)!important
+ }
+ @media(forced-colors:active) { .surfaceGrid37 i{border:1px solid ButtonText} }
+ `;
+ const css=document.createElement('style');css.id='elySurfacesCSS37';css.textContent=staticCSS;document.head.append(css);
+ const panels=[];
+ const update=()=>{
+  for(const panel of panels){
+   panel.querySelector('summary').textContent='Texture · '+names.get(selected);
+   for(const b of panel.querySelectorAll('[data-surface37]'))b.setAttribute('aria-pressed',String(b.dataset.surface37===selected));
+  }
+ };
+ function make(){
+  const detail=document.createElement('details');detail.setAttribute('data-elysurfaces','');
+  const summary=document.createElement('summary'), msg=document.createElement('p');
+  msg.textContent='Changes the surfaces only. Your palette, wallpaper and layout stay the same.';
+  const menu=document.createElement('div');menu.className='surfaceGrid37';menu.setAttribute('role','group');menu.setAttribute('aria-label','Surface texture');
+  const live=document.createElement('p');live.setAttribute('role','status');live.hidden=true;
+  detail.append(summary,msg,menu,live);panels.push(detail);update();
+  // Keep the picker footprint and first paint small. Previews are built once on request.
+  detail.addEventListener('toggle',()=>{
+   if(!detail.open||menu.children.length)return;
+   for(const [id,title,note,preview] of styles){
+    const card=document.createElement('button');card.type='button';card.dataset.surface37=id;card.setAttribute('aria-label',title);
+    const well=document.createElement('i');well.style.background=preview;well.setAttribute('aria-hidden','true');
+    const label=document.createElement('span');label.textContent=title;
+    const sub=document.createElement('small');sub.textContent=note;
+    card.append(well,label,sub);
+    card.onclick=()=>{
+     try{localStorage.setItem(key,id)}catch{
+      live.hidden=false;live.textContent='Texture changed for this session. The browser did not save it.';
+     }
+     selected=id;document.body.dataset.texture37=id;update();
+    };
+    menu.append(card);
+   }
+   update();
+  });
+  return detail;
+ }
+ const publicPicker=document.querySelector('dialog#picker');
+ if(publicPicker)publicPicker.querySelector('#palettes')?.before(make());
+ const publicSettings=document.querySelector('dialog#settings');
+ if(publicSettings)publicSettings.querySelector('#settingsContent')?.before(make());
+ const privateSettings=document.querySelector('#adminSettings');
+ if(privateSettings){
+  const panel=make();
+  const place=()=>{
+   const appearance=privateSettings.querySelector('[data-tab16="appearance"][aria-pressed="true"]');
+   const body=appearance&&privateSettings.querySelector('.body16');
+   if(body&&panel.parentElement!==body)body.prepend(panel);
+  };
+  new MutationObserver(place).observe(privateSettings,{childList:true});
+  place();
+ }
+}
+if(document.body)attachSurfaceTextures();
+
+function attachWallpaperSources37(){
+ const modeKey='elysium.wallpaper.source.v1', imageKey='elysium.wallpaper.image.v1';
+ const validImage=value=>typeof value==='string'&&value.length<2000000&&/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(value);
+ const windows=/Windows/i.test(navigator.userAgent),privateEdition=!!document.querySelector('#adminSettings');
+ let mode='theme',savedImage='',activeRequest=0;
+ try{
+  const selected=localStorage.getItem(modeKey);
+  mode=selected||(windows&&window.ElysiumSetup?.settings?.wallpaperSource==='engine'?'engine':'theme');
+  savedImage=localStorage.getItem(imageKey)||'';
+ }catch{}
+ const css=document.createElement('style');css.textContent=`
+ body[data-wall-source37]:not([data-theme="blackout"]):not(:has(#screen:not([hidden]))) {
+   background-image:linear-gradient(#070c1680,#04070caf),var(--wallpaper-source37)!important;
+   background-size:cover!important;background-repeat:no-repeat!important;background-position:center!important
+ }
+ .wallSources37 {margin:.65em 0;padding:.55em .8em;border:1px solid var(--aeroEdge,#8bc3ea50);border-radius:12px}
+ .wallSources37 summary {cursor:pointer;color:var(--aeroInk,#f2f7ff);line-height:1.4}
+ .wallSources37 p {margin:.55em 0;color:var(--aeroMuted,#dce5f0);font-size:.95em}
+ .wallSourceButtons37 {display:flex;flex-wrap:wrap;gap:8px}
+ .wallSourceButtons37 button {font-size:inherit;min-height:40px}
+ `;document.head.append(css);
+ const summaries=[],status=[];
+ function say(text){for(const elem of status)elem.textContent=text}
+ function select(next,source){
+  mode=next;
+  try{localStorage.setItem(modeKey,next)}catch{}
+  if(next==='theme'){
+   delete document.body.dataset.wallSource37;document.body.style.removeProperty('--wallpaper-source37');
+  }else{
+   document.body.dataset.wallSource37=next;
+   document.body.style.setProperty('--wallpaper-source37','url("'+source+'")');
+  }
+  for(const s of summaries)s.textContent='Wallpaper source · '+({image:'Local image',engine:'Wallpaper Engine still',theme:'Theme default'})[mode];
+ }
+ function loadEngine(){
+  const request=++activeRequest;
+  const file=new URL('wallpaper-engine-preview37.img',location.href);
+  file.search='t='+Date.now();
+  const preview=new Image();
+  preview.onload=()=>{if(request===activeRequest){select('engine',file.href);say('Wallpaper Engine still applied.')}};preview.onerror=()=>{
+   if(request===activeRequest)say('No imported still. Open Wallpaper Engine setup to capture one, then try again.');
+  };
+  preview.src=file.href;
+ }
+ async function loadFile(file){
+  if(!file)return;
+  const request=++activeRequest;
+  if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>32*1024*1024){say('Choose a JPG, PNG or WebP image under 32 MiB.');return}
+  try{
+   const bitmap=await createImageBitmap(file);
+   const factor=Math.min(1,3840/bitmap.width,2160/bitmap.height);
+   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*factor));canvas.height=Math.max(1,Math.round(bitmap.height*factor));
+   const ctx=canvas.getContext('2d'); if(!ctx){bitmap.close();return;}
+   ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+   let encoded='';
+   for(const q of [.88,.74,.62]){
+    encoded=canvas.toDataURL('image/webp',q);
+    if(validImage(encoded))break;
+   }
+   canvas.width=canvas.height=1;
+   if(!validImage(encoded)){say('That image is too detailed to save locally. Try a smaller one.');return}
+   if(request!==activeRequest)return;
+   try{localStorage.setItem(imageKey,encoded)}
+   catch{say('Browser storage is full. Your previous wallpaper is unchanged.');return}
+   select('image',encoded);say('Local still applied. No live renderer is running.');
+  }catch{say('That file could not be read as an image. Your previous wallpaper is unchanged.');}
+ }
+ function section(){
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  details.className='wallSources37';summaries.push(summary);
+  summary.textContent='Wallpaper source · '+({image:'Local image',engine:'Wallpaper Engine still',theme:'Theme default'})[mode];
+  const bar=document.createElement('div');bar.className='wallSourceButtons37';
+  const info=document.createElement('p');info.textContent='Optional. This changes the background only; your theme colors and texture stay separate.';
+  const report=document.createElement('p');report.setAttribute('role','status');status.push(report);
+  const pick=document.createElement('input');pick.type='file';pick.accept='image/jpeg,image/png,image/webp';pick.hidden=true;
+  pick.onchange=()=>{const file=pick.files[0];pick.value='';loadFile(file)};
+  function act(label,click){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=click;bar.append(b);}
+  act('Choose local image',()=>pick.click());
+  act('Use theme wallpaper',()=>{activeRequest++;select('theme');say('Theme’s own wallpaper restored.')});
+  if(windows){
+   act('Wallpaper Engine setup',()=>window.open('http://127.0.0.1:'+(privateEdition?17661:17660)+'/wallpaper','_blank','noopener,noreferrer'));
+   act('Use Wallpaper Engine still',loadEngine);
+  }
+  details.append(summary,info,bar,pick,report);
+  return details;
+ }
+ if(mode==='image'&&validImage(savedImage))select('image',savedImage);
+ else if(mode==='engine'&&windows)loadEngine();
+ else mode='theme';
+ const p=document.querySelector('dialog#picker #palettes');if(p)p.before(section());
+ const s=document.querySelector('dialog#settings #settingsContent');if(s)s.before(section());
+ const admin=document.querySelector('#adminSettings');
+ if(admin){
+  const panel=section();
+  const place=()=>{
+   const appearance=admin.querySelector('[data-tab16=appearance][aria-pressed=true]');
+   const b=appearance&&admin.querySelector('.body16');
+   if(b&&panel.parentElement!==b)b.prepend(panel);
+  };
+  new MutationObserver(place).observe(admin,{childList:true});place();
+ }
+}
+if(document.body)attachWallpaperSources37();
 })();

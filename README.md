@@ -152,3 +152,7 @@ services can always be entered by URL.
 Elysium does not ask for SSH passwords, log into discovered hosts, or install
 their keys. Use your existing OpenSSH workflow for SSH keys on hosts you
 administer; dashboards do not need SSH key access.
+
+### Surface textures
+
+**Theme → Texture** lets you use an original dark Aero, matte, industrial, or retro surface with any palette. See [the finish guide](TEXTURES.md).

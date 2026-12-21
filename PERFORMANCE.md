@@ -23,3 +23,10 @@ To rerun with Playwright and a local Chromium:
 ```sh
 ELYSIUM_TEST_BROWSER=/path/to/chromium node tests/resource.cjs /path/to/v34 /path/to/candidate
 ```
+
+The v37 texture and wallpaper controls are opt-in. The untouched Dark Aero
+home was pixel-identical to v36 at 1280×720 in the browser fixture (clock masked).
+The Classic Deck test showed zero live CSS animations. Texture previews are
+built once, only when expanded. Wallpaper Engine import is on demand and
+copies one static snapshot; it does not poll, start a second renderer, or
+add a video decode loop.
