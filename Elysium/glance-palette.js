@@ -2800,8 +2800,8 @@ if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEven
   disney:'<path d="M21 40Q58 5 98 38" fill="none" stroke="#a0e7ff" stroke-width="3" stroke-linecap="round"/>'+text('Disney+',60,64,26,'#fff',720),
   max:text('HBO',60,45,28,'#f2f2fa',800)+text('max',60,72,32,'#dde2ff',800),
   appletv:'<path d="M33 36q-11-6-19 3-9 11 2 27 5 9 11 7 5-3 11 0 6 3 13-12-12-7-5-18-5-8-13-7zm1-3q-3-10 9-15 1 10-9 15" fill="#e8f4ff"/>'+text('tv',77,66,39,'#f6f8ff',660),
-  applemusic:'<path d="M48 29v39q-6-4-14 0-10 6-4 13 6 7 18 0 6-4 6-11V45l30-8v20q-6-4-14 0-10 6-4 13 6 7 18 0 6-4 6-11V20Z" fill="#fa759b"/>',
-  pandora:'<path d="M43 20h22q25 0 25 22T65 65H56v15H43Zm13 12v20h9q12 0 12-10T65 32Z" fill="#68a9ff"/>',
+  applemusic:'<defs><linearGradient id="__MARK__rose" x1="0" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#fff1fa"/><stop offset=".35" stop-color="#ffb2d4"/><stop offset=".68" stop-color="#fb688f"/><stop offset="1" stop-color="#d9226f"/></linearGradient></defs><path d="M45 28 88 18V67c0 8-9 14-18 12-8-2-9-10-4-15q5-6 15-4V39l-29 7v31c0 8-9 14-18 12-8-2-9-10-4-15q6-6 15-4Z" fill="#8d2e69" opacity=".5" transform="translate(2 2)"/><path d="M45 25 88 15V64c0 8-9 14-18 12-8-2-9-10-4-15q5-6 15-4V36l-29 7v31c0 8-9 14-18 12-8-2-9-10-4-15q6-6 15-4Z" fill="url(#__MARK__rose)" stroke="#ffcce2" stroke-width="1.1" stroke-linejoin="round"/><path d="M49 28 84 20M33 74q5-3 10-3m26-6q5-4 11-4" fill="none" stroke="#fff5fa" stroke-opacity=".85" stroke-width="2" stroke-linecap="round"/><path d="M18 44v12m-5-9v6m12-12v18M103 42v14m5-10v6" stroke="#f6a5d5" stroke-width="2" stroke-linecap="round" opacity=".65"/>',
+  pandora:'<defs><linearGradient id="__MARK__ocean" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2835c7"/><stop offset=".42" stop-color="#497bff"/><stop offset=".73" stop-color="#825af2"/><stop offset="1" stop-color="#fe547f"/></linearGradient><clipPath id="__MARK__shape"><path d="M36 14h27q32 0 32 27T63 70H54v16H36Z"/></clipPath></defs><path d="M36 14h27q32 0 32 27T63 70H54v16H36Z" fill="#182ac1" opacity=".6" transform="translate(2 2)"/><path d="M36 14h27q32 0 32 27T63 70H54v16H36Z" fill="url(#__MARK__ocean)"/><g clip-path="url(#__MARK__shape)" fill="none" stroke-linecap="round"><path d="M22 5C48 4 38 25 63 27S99 39 116 22" stroke="#f755a8" stroke-width="10"/><path d="M17 14c18-1 28 7 34 20s23 2 35 16 21 8 31-2" stroke="#6c35ed" stroke-width="12"/><path d="M20 28c17-7 24 15 36 19s20 1 29 12 17 15 25 14" stroke="#28a1f8" stroke-width="10"/><path d="M19 41c18-5 22 18 36 18s22 10 27 17 16 20 30 8" stroke="#dc418d" stroke-width="8"/><path d="M26 48c9-1 11 15 23 17s19 18 20 28" stroke="#5755fb" stroke-width="9"/><path d="M29 20c16-4 21 14 39 17M40 55c9 7 9 17 17 19" stroke="#a9ecff" stroke-width="1.7" opacity=".8"/></g><path d="M36 14h27q32 0 32 27T63 70H54v16H36Z" fill="none" stroke="#c3bfff" stroke-width="1.2"/><path d="M40 18h23q19 0 25 11" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" opacity=".72"/>',
   xbox:'<circle cx="60" cy="50" r="31" fill="none" stroke="#80e98a" stroke-width="4"/><path d="M37 28c14 8 33 27 46 44M83 28C69 36 50 55 37 72" fill="none" stroke="#80e98a" stroke-width="8" stroke-linecap="round"/>',
   ps5:'<path d="M50 22v54M50 22l17 6q17 7 5 21l-11-5V33M45 61l-19 7q-10 5 4 9l21 5m13-21 20-7q15 1 7 8L62 76" fill="none" stroke="#c9e6ff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>',
   steam:'<circle cx="83" cy="33" r="13" fill="none" stroke="#e2f6ff" stroke-width="7"/><circle cx="46" cy="66" r="9" fill="none" stroke="#e2f6ff" stroke-width="5"/><path d="m56 64 17-20M14 50l25 12" stroke="#e2f6ff" fill="none" stroke-width="8" stroke-linecap="round"/>',
@@ -2835,6 +2835,7 @@ if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEven
    return ({'netflix.com':'netflix','youtube.com':'youtube','amazon.com':'prime','primevideo.com':'prime','hulu.com':'hulu','disneyplus.com':'disney','hbomax.com':'max','max.com':'max','tv.apple.com':'appletv','music.apple.com':'applemusic','pandora.com':'pandora','xbox.com':'xbox','flashpointarchive.org':'flashpoint','joto.games':'joto'})[h]||null;
   }catch{return null}
  };
+ let artSerial=0;
  function refresh(grid){
   for(const a of grid.querySelectorAll('a[href]')){
    if(a.dataset.custom!==undefined||a.dataset.optionalWatch!==undefined||(!document.querySelector('#adminSettings')&&!a.classList.contains('default26')))continue;
@@ -2844,7 +2845,7 @@ if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEven
    if(face.tagName==='IMG'){const b=document.createElement('div');b.className='symbol';face.onerror=null;face.replaceWith(b);face=b}
    if(face.tagName==='svg'){const b=document.createElement('div');b.className='symbol';face.replaceWith(b);face=b}
    face.dataset.elyClearFace='';face.setAttribute('aria-hidden','true');
-   const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 120 100');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.dataset.elyClearBrand=id;svg.setAttribute('class','tileGlyph36');svg.innerHTML=marks[id];
+   const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 120 100');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.dataset.elyClearBrand=id;svg.setAttribute('class','tileGlyph36');svg.innerHTML=marks[id].replaceAll('__MARK__','ely-'+id+'-'+(++artSerial)+'-');
    face.replaceChildren(svg);
   }
  }
