@@ -64,3 +64,7 @@ Play Setup checks for Flatpak on Linux and WinGet on Windows. On supported Linux
 ### Flashpoint Infinity
 
 Play Setup downloads and verifies the official Infinity archive (not the enormous Ultimate edition), extracts to a new user-owned Games/Flashpoint Infinity folder, and links the existing tile. Linux uses the bundled x86-64 runtime and a supported 7-Zip extractor. The installer never overwrites an existing folder or launch binding. Allow several GB of disk space; Windows portable download is about 1.7 GiB and Linux about 514 MiB. See [Flashpoint downloads](https://flashpointarchive.org/downloads) for current versions and game compatibility.
+
+### Launching Flashpoint
+
+When Play Setup verifies the installed executable and its local link, it shows the exact installation folder and a Launch Flashpoint button. Reload Elysium or return from the setup tab: the Flashpoint tile then launches the installed player directly. If the link is missing, use **Find / link installed Flashpoint** to register a recognized existing install without another download. A browser may ask to allow the local protocol the first time.

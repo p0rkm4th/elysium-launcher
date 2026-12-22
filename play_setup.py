@@ -2,9 +2,11 @@
 import importlib.util
 import hashlib
 import platform
+import re
 import tempfile
 import zipfile
 import stat
+import shlex
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 import os
@@ -314,28 +316,121 @@ def flashpoint_entry(root, kind):
     if len(choices)!=1:return None
     return choices[0],choices[0]/relative
 
+FLASHPOINT_FLAG = b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="green"/></svg>'
+
+def flashpoint_client(app):
+    spec=importlib.util.spec_from_file_location("windows_clients",app/"windows_clients.py")
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    return module
+
+def registered_flashpoint(install):
+    if os.name=="nt":
+        c=flashpoint_client(install.app);reg=c.registry()
+        key=c.CLASSES+"elysium-flashpoint"
+        raw=c.value(reg,reg.HKEY_CURRENT_USER,c.CONFIG,"flashpoint")
+        if not raw or c.value(reg,reg.HKEY_CURRENT_USER,key,"ElysiumOwner")!=c.OWNER or c.value(reg,reg.HKEY_CURRENT_USER,c.command_key(key))!=c.command():
+            return None
+        exe=c.selected_exe(raw)
+        return (exe.parent.parent,exe) if exe.name.lower()=="flashpoint.exe" and exe.parent.name.lower()=="launcher" else None
+    mime=shutil.which("xdg-mime")
+    if not mime:return None
+    owner=subprocess.check_output([mime,"query","default","x-scheme-handler/elysium-flashpoint"],text=True,timeout=5).strip()
+    if owner!="elysium-flashpoint.desktop":return None
+    data=Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local/share")).expanduser().resolve()
+    helper=data/"elysium-flashpoint"/"launch";desktop=data/"applications"/owner
+    if helper.is_symlink() or desktop.is_symlink() or not helper.is_file() or not desktop.is_file():return None
+    text=helper.read_text()
+    if "# Managed by Elysium Flashpoint setup" not in text or "# Managed by Elysium Flashpoint setup" not in desktop.read_text():return None
+    if f'Exec="{helper}" %u' not in desktop.read_text():return None
+    for line in text.splitlines():
+        if line.startswith("cd ") and line.endswith(" || exit 1"):
+            args=shlex.split(line[:-len(" || exit 1")])
+            if len(args)!=2 or args[0]!="cd" or "exec ./start-flashpoint.sh" not in text.splitlines():return None
+            root=Path(args[1]);entry=root/"start-flashpoint.sh"
+            if root.is_dir() and entry.is_file() and os.access(entry,os.X_OK):
+                return root,entry
+    return None
+
+def flashpoint_ready(install):
+    from elysium_update import atomic, regular
+    flag=install.app/"flashpoint-linked.svg"
+    try:
+        entry=registered_flashpoint(install)
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
+        entry=None
+    try:
+        if entry:
+            if not flag.exists() and not flag.is_symlink():
+                atomic(flag,FLASHPOINT_FLAG)
+            elif regular(flag).read_bytes()!=FLASHPOINT_FLAG:
+                raise ValueError("An unrelated Flashpoint status file exists.")
+        elif flag.exists() and not flag.is_symlink() and regular(flag).read_bytes()==FLASHPOINT_FLAG:
+            flag.unlink()
+    except (OSError,ValueError):
+        # A nonwritable local app can still use the status page.
+        pass
+    return entry
+
+def detect_flashpoint(kind):
+    managed=Path.home()/"Games"/"Flashpoint Infinity"
+    dirs=[managed]
+    for parent in (Path.home()/"Games",Path.home()/"Downloads",Path.home()/"Desktop"):
+        if parent.is_dir():
+            dirs.extend(sorted(p for p in parent.iterdir() if p.is_dir() and not p.is_symlink() and ("flashpoint" in p.name.lower() or re.fullmatch(r"fp[0-9].*",p.name.lower()))))
+    paths=[]
+    for d in dict.fromkeys(dirs):
+        if d.is_dir() and not d.is_symlink():
+            entry=flashpoint_entry(d,kind)
+            if entry and entry[1] not in [x[1] for x in paths]:paths.append(entry)
+    return paths
+
+def link_flashpoint(install, entry, report):
+    kind="windows" if os.name=="nt" else "linux"
+    if kind=="windows":
+        client=flashpoint_client(install.app)
+        client.configure(client.registry(),"flashpoint",str(entry[1]))
+    else:
+        if not os.access(entry[1],os.X_OK):
+            os.chmod(entry[1],entry[1].stat().st_mode|stat.S_IXUSR)
+        spec=importlib.util.spec_from_file_location("flashpoint_setup",install.app/"setup-flashpoint.py")
+        setup=importlib.util.module_from_spec(spec);spec.loader.exec_module(setup)
+        setup.setup(entry[0])
+    linked=flashpoint_ready(install)
+    if not linked or linked[1].resolve()!=entry[1].resolve():
+        raise ValueError("Flashpoint was installed, but the launch link could not be confirmed.")
+    report(f"Flashpoint Infinity: linked and ready at {linked[0]}. Open the Play tile to launch it. Reload Elysium if needed.")
+    return linked
+
+def link_existing_flashpoint(install,report):
+    linked=flashpoint_ready(install)
+    if linked:
+        report(f"Flashpoint Infinity: existing launch link verified at {linked[0]}.")
+        return linked
+    kind="windows" if os.name=="nt" else "linux"
+    choices=detect_flashpoint(kind)
+    if not choices:raise ValueError("No recognized Flashpoint folder in Games or Downloads. Run Install and link Play apps.")
+    if len(choices)!=1:raise ValueError("Multiple Flashpoint installs found; no existing install or binding was overwritten.")
+    return link_flashpoint(install,choices[0],report)
+
 def install_flashpoint(install, report):
     from elysium_update import Install
     kind="windows" if os.name=="nt" else "linux"
     if kind=="linux" and platform.machine().lower() not in ("x86_64","amd64"):
         report("Flashpoint: the official Linux archive requires x86_64.");return
-    if kind=="windows":
-        spec=importlib.util.spec_from_file_location("windows_clients",install.app/"windows_clients.py")
-        client=importlib.util.module_from_spec(spec);spec.loader.exec_module(client)
-        reg=client.registry()
-        existing=client.value(reg,reg.HKEY_CURRENT_USER,client.CONFIG,"flashpoint")
-        if existing and Path(existing).is_file():
-            report("Flashpoint: existing Windows client kept.");return
-    else:
+    linked=flashpoint_ready(install)
+    if linked:
+        report(f"Flashpoint Infinity: existing launch link verified at {linked[0]}.");return
+    if kind=="linux":
         mime=shutil.which("xdg-mime")
         if not mime:
             report("Flashpoint: xdg-mime is needed to link its launcher.");return
         owner=subprocess.check_output([mime,"query","default","x-scheme-handler/elysium-flashpoint"],text=True,timeout=15).strip()
         if owner and owner!="elysium-flashpoint.desktop":
             report("Flashpoint: another launcher owns the link; no changes made.");return
-        if owner=="elysium-flashpoint.desktop":
-            # Respect a manually linked existing installation; do not replace it.
-            report("Flashpoint: existing Elysium desktop link kept.");return
+    choices=detect_flashpoint(kind)
+    if choices:
+        if len(choices)!=1:raise ValueError("Multiple existing Flashpoint installs found. No download or overwrite attempted.")
+        link_flashpoint(install,choices[0],report);return
     base=Path.home()/"Games"
     base.mkdir(exist_ok=True);Install.directory(base)
     folder=base/"Flashpoint Infinity"
@@ -366,15 +461,7 @@ def install_flashpoint(install, report):
             if not entry:raise ValueError("Expected Flashpoint launcher was not found.")
             os.rename(entry[0],folder)
         entry=flashpoint_entry(folder,kind)
-    if kind=="windows":
-        client.configure(reg,"flashpoint",str(entry[1]))
-    else:
-        if not os.access(entry[1],os.X_OK):
-            os.chmod(entry[1],entry[1].stat().st_mode|stat.S_IXUSR)
-        spec=importlib.util.spec_from_file_location("flashpoint_setup",install.app/"setup-flashpoint.py")
-        setup=importlib.util.module_from_spec(spec);spec.loader.exec_module(setup)
-        setup.setup(entry[0])
-    report("Flashpoint Infinity: installed and linked. Launch it from the Play tile.")
+    link_flashpoint(install,entry,report)
 
 def setup(install, report):
     for item in BROWSER:

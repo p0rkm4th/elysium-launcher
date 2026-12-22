@@ -370,7 +370,7 @@ if(document.body)attachWallpaperSources37();
 
 // The shared app file travels with every update, including browser-only
 // updates. Rollback restores this file along with the rest of the app.
-const ELYSIUM_BUILD = 38;
+const ELYSIUM_BUILD = 39;
 function attachAbout(){
  const publicSettings=document.querySelector('#settings #settingsContent');
  const privateSettings=document.querySelector('#adminSettings');
@@ -408,4 +408,46 @@ function attachAbout(){
  }
 }
 if(document.body)attachAbout();
+
+// The native Play Setup writes a harmless local marker only after verifying
+// the installed player and its protocol binding. No polling or network call.
+function attachFlashpointLink39(){
+ const games=document.querySelector('#games');if(!games)return;
+ const FLASH='https://flashpointarchive.org/downloads';
+ let linked=false,epoch=0;
+ const privateEdition=!!document.querySelector('#adminSettings');
+ function syncDialog(){
+  const dlg=document.querySelector('#elyFlashpoint27');if(!dlg)return;
+  const info=dlg.querySelector('p'), actions=dlg.querySelector('.flashActions27');
+  if(info)info.textContent=linked?'Flashpoint is installed and linked. Launch it here or directly from the Play tile.':'Already installed? Find and link Flashpoint without reinstalling it. Or install it using Play Setup.';
+  if(actions&&!actions.querySelector('[data-flash-link39]')){
+   const a=document.createElement('a');a.href='http://127.0.0.1:'+(privateEdition?17661:17660)+'/flashpoint';
+   a.target='_blank';a.rel='noopener noreferrer';a.dataset.flashLink39='';
+   a.textContent='Find / link installed Flashpoint';
+   actions.prepend(a);
+  }
+ }
+ function readMarker(){
+  const token=++epoch,img=new Image();
+  const done=value=>{if(token===epoch){linked=value;syncDialog()}};
+  img.onload=()=>done(true);img.onerror=()=>done(false);
+  const url=new URL('flashpoint-linked.svg',location.href);
+  url.search='t='+Date.now();img.src=url.href;
+ }
+ function start(){
+  syncDialog();readMarker();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)readMarker()});
+  window.addEventListener('focus',readMarker);
+  games.addEventListener('click',e=>{
+   const a=e.target.closest('a[href]');
+   if(!linked||!a||a.href!==FLASH||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+   e.preventDefault();
+   // Keep event bubbling for the existing usage/history handler; the old
+   // Flashpoint options dialog sees defaultPrevented and does not open.
+   window.location.href='elysium-flashpoint://play';
+  },true);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+}
+attachFlashpointLink39();
 })();

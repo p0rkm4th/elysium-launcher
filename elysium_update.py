@@ -231,7 +231,7 @@ def serve(root, channel):
         def log_message(self, *_):
             pass
 
-        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False, themes=False):
+        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False, themes=False, flashpoint=False):
             form = lambda cmd, label: (f'<form method="post" action="/{cmd}"><input type="hidden" name="token" value="{nonce}">'
                                        f'<button type="submit">{label}</button></form>')
             main = form(*action) if action else form("check", "Check GitHub for updates")
@@ -249,6 +249,12 @@ def serve(root, channel):
                         form("arcade-install", "Get started: install 9 homebrew games"))
                 if (Path.home() / "Games" / "Elysium Starter Arcade").is_dir():
                     main += form("arcade-folder", "Open Starter Arcade folder")
+                if not active:
+                    import play_setup
+                    linked=play_setup.flashpoint_ready(install) if hasattr(play_setup,"flashpoint_ready") else None
+                    if linked:
+                        main += f'<p>Flashpoint ready: <code>{html.escape(str(linked[0]))}</code></p>'+form("flashpoint-launch","Launch Flashpoint")
+                    main += '<p><a href="/flashpoint">Flashpoint install and link status</a></p>'
                 main += '<p>Starter Arcade installs nine creator-released homebrew games across NES, Game Boy Color, Game Boy Advance, and Sega Genesis. It saves ROMs and an optional RetroArch playlist under your Games folder, with no BIOS or commercial game sets.</p>'
                 main += '<p>Uses WinGet on Windows or Flathub on Linux. If Flatpak or WinGet is missing, setup tries the supported system installer. Your operating system may ask permission. Existing browser data and Work settings are not modified.</p>'
                 main += "<ul>" + "".join("<li>" + html.escape(i) + "</li>" for i in list(play_lines)) + "</ul>"
@@ -294,7 +300,18 @@ def serve(root, channel):
                             '<p>Download the personal collection first. Elysium reads only its theme and WebP files, not any scripts. Existing artwork and settings are retained.</p>')
                 else:
                     main='<p>Public franchise-inspired palettes are built in. Artwork is optional; <a href="https://github.com/p0rkm4th/elysium-launcher/blob/main/THEME-SOURCES.md" target="_blank" rel="noreferrer">browse artwork sources</a> and use Wallpaper source to import a local image.</p>'
-            heading = "Franchise themes" if themes else "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
+            if flashpoint:
+                import play_setup
+                undo = ""
+                active=play_job is not None and play_job.is_alive()
+                linked=play_setup.flashpoint_ready(install) if not active else None
+                if active:
+                    main='<p>Play Setup is still running. <a href="/play">Check progress</a>.</p>'
+                elif linked:
+                    main=f'<p>Flashpoint is linked at <code>{html.escape(str(linked[0]))}</code>.</p>'+form("flashpoint-launch","Launch Flashpoint")
+                else:
+                    main='<p>Find and link Flashpoint from the usual installation folders without downloading it again.</p>'+form("flashpoint-link","Find and link installed Flashpoint")+'<p><a href="/play">Install with Play Setup</a> if not already installed.</p>'
+            heading = "Flashpoint Infinity" if flashpoint else "Franchise themes" if themes else "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
             label = "Private edition (shared components only)" if channel == "private" else "Public edition"
             body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">{refresh}'
                     f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
@@ -314,7 +331,7 @@ def serve(root, channel):
                     f'<main><h1>{heading}</h1><p>{label} · v{install.version}</p>'
                     f'<p>Install: {html.escape(str(install.root))}</p>'
                     f'<p role="status">{html.escape(message)}</p>{main}{undo}'
-                    + ('' if (desktop or welcome or wallpaper or themes) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
+                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
             self.send_response(code)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                          ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
@@ -329,11 +346,11 @@ def serve(root, channel):
 
         def do_GET(self):
             u = urlsplit(self.path)
-            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes"):
+            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes", "/flashpoint"):
                 self.send_error(404)
                 return
             accent = self.accent(u.query)
-            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper",themes=u.path=="/themes")
+            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper",themes=u.path=="/themes",flashpoint=u.path=="/flashpoint")
 
         @staticmethod
         def accent(value):
@@ -360,7 +377,27 @@ def serve(root, channel):
                 self.send_error(403)
                 return
             try:
-                if self.path=="/themes-import":
+                if self.path in ("/flashpoint-link","/flashpoint-launch"):
+                    import play_setup
+                    if play_job is not None and play_job.is_alive():
+                        self.page("Wait for Play Setup to finish.",flashpoint=True)
+                    else:
+                        try:
+                            if self.path=="/flashpoint-link":
+                                log=[]
+                                play_setup.link_existing_flashpoint(install,log.append)
+                                msg=" ".join(log)
+                            else:
+                                linked=play_setup.flashpoint_ready(install)
+                                if not linked:raise ValueError("No verified launch link; choose Find and link installed Flashpoint first.")
+                                folder,exe=linked
+                                subprocess.Popen([str(exe)],cwd=exe.parent if os.name=="nt" else folder,
+                                                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                                msg="Launch requested. Flashpoint is opening on this device."
+                        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as err:
+                            msg="Flashpoint stopped. "+str(err)
+                        self.page(msg,flashpoint=True)
+                elif self.path=="/themes-import":
                     import desktop_tools
                     try:
                         msg=desktop_tools.import_franchise_pack(install,parse_qs(form,max_num_fields=44).get("filename",[""])[0])
@@ -494,6 +531,8 @@ def serve(root, channel):
     with Server(("127.0.0.1", port), Handler) as server:
         install = Install(root, channel)
         install.recover()
+        import play_setup
+        if hasattr(play_setup,"flashpoint_ready"):play_setup.flashpoint_ready(install)
         # Socket readiness wakes us immediately for a request. No per-second idle wake.
         until = time.monotonic() + 12 * 60 * 60
         while not restart:
