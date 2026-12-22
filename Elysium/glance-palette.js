@@ -1050,7 +1050,7 @@ function attachPersonalizationNext(){
  const personal=!!document.querySelector('#adminSettings'),publicSettings=document.querySelector('#settings');
  if(!personal&&!publicSettings)return;
  const edition=personal?'private':'public';
- const keys=['hauntTV','elysiumThemeUsage21','elysium.public.profile.v1','elysium.public.usage.v1','elysium.texture.v1','elysium.surface.v1','elysium.wallpaper.source.v1','elysium.wallpaper.image.v1','elysium.wallpaper.adaptive.v1','elysium.controller.mapping.v1','elysiumPlayScope27','elysium.underworld.activity.v1','elysium.idle.studio.v1','elysium.idle.image.v1','elysium.watch.search.providers.v1','elysium.watch.optional.apps.v1','elysium.layout.v1','elysium.couch.calibration.v1','elysium.workshop.palette.v1'].filter(k=>personal?!k.startsWith('elysium.public.'):k!=='hauntTV');
+ const keys=['hauntTV','elysiumThemeUsage21','elysium.public.profile.v1','elysium.public.usage.v1','elysium.texture.v1','elysium.surface.v1','elysium.wallpaper.source.v1','elysium.wallpaper.image.v1','elysium.wallpaper.adaptive.v1','elysium.controller.mapping.v1','elysiumPlayScope27','elysium.underworld.activity.v1','elysium.idle.studio.v1','elysium.idle.image.v1','elysium.watch.search.providers.v1','elysium.watch.optional.apps.v1','elysium.layout.v1','elysium.couch.calibration.v1','elysium.workshop.palette.v1','elysium.activity.scenes.v1'].filter(k=>personal?!k.startsWith('elysium.public.'):k!=='hauntTV');
  function exportAndUninstall(){
   try{
    const values={};for(const k of keys){const v=localStorage.getItem(k);if(v!==null)values[k]=v}
@@ -2547,4 +2547,204 @@ function installWatchSearch(){
  attach();new MutationObserver(()=>{if(host.open)attach()}).observe(host,{childList:true,subtree:true});
 }
 if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEventListener('DOMContentLoaded',installWatchSearch,{once:true});else installWatchSearch();
+})();
+/* Opt-in activity scenes. Local launcher preferences and separately configured native lighting. */
+(function(){
+ 'use strict';
+ const KEY='elysium.activity.scenes.v1';
+ const defs=[
+  {id:'movie',name:'Movie Night',category:'watch',tab:'watch',grid:'tiles',icon:'◉',desc:'Watch apps and your preferred cinema appearance.'},
+  {id:'game',name:'Game Night',category:'play',tab:'play',grid:'games',icon:'◈',desc:'Play apps and your preferred gaming appearance.'},
+  {id:'work',name:'Work Mode',category:'work',tab:'admin',grid:'adminTiles',icon:'▣',desc:'Your optional Work tab and preferred workspace appearance.'}
+ ];
+ const layouts={tablet:'Tablet grid',xmb:'Cross-media bar',dashboard:'Dashboard',dock:'Workstation dock'};
+ const protocols=new Set(['elysium://ps5','elysium://steam','elysium://moon','elysium://retro','elysium://dolphin','elysium://ps2','elysium://psp','elysium-flashpoint://play']);
+ const labelOf=a=>(a.getAttribute('aria-label')||a.getAttribute('title')||a.querySelector('.title26,.tileLabel28,.adminName16')?.textContent||a.textContent||'').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
+ function themeCatalog(){
+  try {if(document.getElementById('adminSettings')&&typeof themes!=='undefined')return Object.fromEntries(Object.entries(themes).map(([id,row])=>[id,String(row[0]||id)]))} catch{}
+  return window.ElysiumThemeCatalog||{};
+ }
+ function cleanValue(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))raw={};
+  return {enabled:raw.enabled===true,theme:typeof raw.theme==='string'&&Object.hasOwn(themeCatalog(),raw.theme)?raw.theme:'',layout:Object.hasOwn(layouts,raw.layout)?raw.layout:'',texture:typeof raw.texture==='string'&&Object.hasOwn(window.ElysiumSurfaceCatalog||{},raw.texture)?raw.texture:'',
+    app:typeof raw.app==='string'&&raw.app.length<=120&&!/[\u0000-\u001f\u007f]/.test(raw.app)?raw.app:''};
+ }
+ function load(){
+  let raw={};try{raw=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch{}
+  return Object.fromEntries(defs.map(s=>[s.id,cleanValue(raw[s.id])]));
+ }
+ function init(){
+  const personal=document.getElementById('adminSettings'),settings=personal||document.getElementById('settings');
+  if(!settings||document.getElementById('elyActivityScenes'))return;
+  let state=load(),selected='movie',draft=null;
+  const el=(tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;return e};
+  const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;return b};
+  const dialog=el('dialog');dialog.id='elyActivityScenes';dialog.setAttribute('aria-label','Activity scenes');
+  const css=el('style');css.textContent=`
+  #elyActivityScenes{width:min(94vw,clamp(410px,61vw,1060px));max-height:89dvh;box-sizing:border-box;border:1px solid var(--aeroEdge,#aadefa75);color:var(--aeroInk,#edf7ff);background:linear-gradient(155deg,#b6e1ff16,transparent 60%),color-mix(in srgb,var(--base,#132033) 94%,#000);border-radius:18px;padding:clamp(14px,2.25vmin,34px);overflow:auto;box-shadow:0 20px 60px #0009;font-size:clamp(14px,1.88dvmin,28px)}
+  #elyActivityScenes::backdrop{background:#03060ba8}#elyActivityScenes h2,#elyActivityScenes h3{margin:.25em 0 .6em}
+  #elyActivityScenes p{line-height:1.4;margin:.55em 0}#elyActivityScenes small{display:block;color:var(--aeroMuted,#cfdeeb)}
+  #elyActivityScenes .sceneCardsNext{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:9px;margin:.7em 0}
+  #elyActivityScenes .sceneCardNext{display:grid;grid-template-columns:auto 1fr;gap:.45em .6em;align-items:center;text-align:left;min-width:0;min-height:64px;padding:.65em;border:1px solid var(--aeroEdge,#aadefa66);border-radius:12px;background:var(--s37-face,var(--glass26,#1d304a));color:inherit;box-shadow:inset 0 1px #ffffff26}
+  #elyActivityScenes .sceneCardNext span{font-size:1.45em;line-height:1;grid-row:1/3}#elyActivityScenes .sceneCardNext strong,#elyActivityScenes .sceneCardNext small{overflow-wrap:anywhere}
+  #elyActivityScenes .sceneCardNext[aria-pressed=true]{outline:2px solid var(--aeroFocus,var(--ice,#d6f5ff));outline-offset:-2px}
+  #elyActivityScenes .sceneFieldsNext{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:9px}
+  #elyActivityScenes label{display:grid;gap:5px;min-width:0;font-weight:650}
+  #elyActivityScenes :is(select,button){font:inherit;min-width:0;min-height:44px;height:auto;white-space:normal;color:inherit;box-sizing:border-box}
+  #elyActivityScenes select{width:100%;background:var(--s37-face,#1a263b);padding:.4em;border:1px solid var(--aeroEdge,#aadefa66);border-radius:8px}
+  #elyActivityScenes .sceneActionsNext{display:flex;flex-wrap:wrap;gap:8px;margin:.8em 0}
+  #elyActivityScenes .sceneActionsNext button{flex:1 1 140px;padding:.55em .75em}
+  #elyActivityScenes button:focus-visible,#elyActivityScenes select:focus-visible{outline:3px solid var(--aeroFocus,var(--ice,#d6f5ff));outline-offset:2px}
+  #elyActivityScenes .sceneLightingNext{border-top:1px solid var(--aeroEdge,#aadefa55);padding-top:.5em;color:var(--aeroMuted,#d1dbe8)}
+  @media(max-width:520px){#elyActivityScenes .sceneCardsNext{grid-template-columns:1fr}#elyActivityScenes .sceneCardNext{min-height:50px}}
+  `;document.head.append(css);
+  const cards=el('div');cards.className='sceneCardsNext';
+  const panel=el('section'),status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  const explanation=el('p','Choose a scene and save your own preferences. Running a scene is always manual; it opens at most one app you already selected.');
+  const close=button('Done',()=>dialog.close());
+  const lighting=el('p','Lighting · Not connected. Optionally map a Home Assistant local-only lighting automation.');lighting.className='sceneLightingNext';
+  const setupLighting=button('Configure lighting',()=>window.open('http://127.0.0.1:'+(personal?17661:17660)+'/lighting','_blank','noopener,noreferrer'));
+  let lightingLoaded=false;
+  function showLighting(){
+   const mapped=defs.filter(d=>/^[a-f0-9]{64}$/.test(window.ElysiumLightingScenes?.[d.id]||''));
+   lighting.textContent=mapped.length?'Lighting · Mapped: '+mapped.map(d=>d.name).join(', ')+'. Requests are sent only when you run a scene.':'Lighting · Not connected. Optionally map a Home Assistant local-only lighting automation.';
+  }
+  function loadLighting(){
+   if(lightingLoaded)return;lightingLoaded=true;
+   const script=el('script');script.src=new URL('lighting-scene-state.js',location.href).href;
+   script.onload=()=>{script.remove();showLighting()};script.onerror=()=>script.remove();document.head.append(script)
+  }
+  function runLighting(scene){
+   const capability=window.ElysiumLightingScenes?.[scene];
+   if(typeof capability!=='string'||!/^[a-f0-9]{64}$/.test(capability))return;
+   const a=el('a');a.href='elysium-helper-'+(personal?'private':'public')+'://scene/'+scene+'/'+capability;document.body.append(a);a.click();a.remove()
+  }
+  dialog.append(el('h2','Activity scenes'),explanation,cards,panel,status,lighting,setupLighting,close);document.body.append(dialog);
+  if(Object.values(state).some(s=>s.enabled))loadLighting();
+  const actualScene=()=>defs.find(x=>x.id===selected);
+  const cardMap={};
+  const availableTab=s=>{const b=document.getElementById(s.tab);return !!b&&!b.hidden&&!b.disabled&&b.getClientRects().length>0};
+  function isSafeAnchor(a){
+   if(!(a instanceof HTMLAnchorElement)||!a.getAttribute('href')||a.hidden||a.getAttribute('aria-disabled')==='true'||a.dataset.elyWolTile!==undefined)return false;
+   try{
+    const u=new URL(a.href,location.href);
+    if(protocols.has(u.href.replace(/\/$/,'')))return true;
+    return ['http:','https:'].includes(u.protocol)&&!!u.hostname&&!u.username&&!u.password
+       &&![...u.searchParams.keys()].some(k=>/token|secret|password|api[-_]?key|session|auth|access[-_]?key|^key$|^code$|^sig(?:nature)?$/i.test(k));
+   }catch{return false}
+  }
+  function apps(s){
+   const root=document.getElementById(s.grid);
+   if(!root)return [];
+   const a=[...root.querySelectorAll('a[href]')].filter(isSafeAnchor).map(node=>({node,label:labelOf(node)})).filter(x=>x.label);
+   // Identical labels are ambiguous. Never silently launch the wrong one.
+   return a.filter(x=>a.filter(y=>y.label===x.label).length===1);
+  }
+  function activateTab(s){
+   if(!availableTab(s))return false;
+   const b=document.getElementById(s.tab);b.click();
+   return b.getAttribute('aria-pressed')==='true'||b.classList.contains('active')||(!document.getElementById(s.grid)?.hidden&&!document.getElementById(s.grid)?.closest('[hidden]'));
+  }
+  function saveState(){
+   const value=cleanValue(draft);const file={...state,[selected]:value};
+   try{localStorage.setItem(KEY,JSON.stringify(file));state=file;status.textContent='Saved '+actualScene().name+'. No app or lighting was opened.';paintCards();mount();return true}
+   catch{status.textContent='Could not save. Browser storage is unavailable.';return false}
+  }
+  function applyTheme(id){
+   if(!id||!Object.hasOwn(themeCatalog(),id))return;
+   if(personal){
+    // The personal picker uses these exact existing validated globals.
+    try{if(typeof prefs!=='undefined'&&typeof save==='function'){
+      if(prefs.theme!==id&&typeof trackTheme==='function')trackTheme(id);
+      prefs.theme=id;document.body.dataset.theme=id;save();return;
+    }}catch{}
+   }
+   document.dispatchEvent(new CustomEvent('elysium:set-theme',{detail:id}));
+  }
+  function run(s){
+   const v=state[s.id];
+   if(!v?.enabled){status.textContent='Enable and save this scene first.';return}
+   if(!activateTab(s)){status.textContent='This tab is unavailable. Enable Work in Settings before using Work Mode.';return}
+   if(v.theme){applyTheme(v.theme);if(document.body.dataset.theme!==v.theme){status.textContent='Saved theme is unavailable on this launcher. No app was opened; choose another appearance.';return}}
+   if(v.layout)document.dispatchEvent(new CustomEvent('elysium:set-layout',{detail:v.layout}));
+   if(v.texture)document.dispatchEvent(new CustomEvent('elysium:set-texture',{detail:v.texture}));
+   if(v.app){
+    const match=apps(s).find(x=>x.label===v.app);
+    if(!match){status.textContent='Category and appearance applied, but the saved app is missing or ambiguous. Choose a current app and save the scene again.';return}
+    dialog.close();runLighting(s.id);
+    // Existing tile receives its usual launch and usage handler synchronously
+    // in this click. No raw URL, external command or popup list is constructed.
+    match.node.click();
+   }else{dialog.close();runLighting(s.id);document.getElementById(s.tab)?.focus()}
+  }
+  function paintCards(){
+   for(const s of defs){const c=cardMap[s.id];c.setAttribute('aria-pressed',String(s.id===selected));c.querySelector('small').textContent=state[s.id].enabled?'Enabled':'Not enabled'}
+  }
+  function choose(id){selected=id;draft={...state[id]};status.textContent='';paintCards();paintPanel()}
+  for(const s of defs){const b=button('',()=>choose(s.id));b.className='sceneCardNext';b.dataset.sceneChoice=s.id;const mark=el('span',s.icon);mark.setAttribute('aria-hidden','true');b.append(mark,el('strong',s.name),el('small'));b.setAttribute('aria-label',s.name);cards.append(b);cardMap[s.id]=b}
+  function field(label,id,options,value,change){
+   const wrap=el('label',label),select=el('select');select.id=id;select.setAttribute('aria-label',label);
+   for(const [k,v] of options)select.add(new Option(v,k));select.value=value;
+   select.onchange=()=>change(select.value);wrap.append(select);return {wrap,select};
+  }
+  function paintPanel(){
+   const s=actualScene();panel.replaceChildren(el('h3',s.name),el('p',s.desc));
+   const enabled=el('label');enabled.style.cssText='display:flex;align-items:center;gap:8px;margin:.6em 0';const toggle=el('input');toggle.type='checkbox';toggle.checked=draft.enabled;toggle.setAttribute('aria-label','Enable '+s.name);toggle.onchange=()=>draft.enabled=toggle.checked;enabled.append(toggle,el('span','Enable this scene'));panel.append(enabled);
+   const fields=el('div');fields.className='sceneFieldsNext';
+   const theme=field('Color theme','sceneThemeNext',[['','Keep current theme'],...Object.entries(themeCatalog())],draft.theme,v=>draft.theme=v);
+   const layout=field('Launcher layout','sceneLayoutNext',[['','Keep current layout'],...Object.entries(layouts)],draft.layout,v=>draft.layout=v);
+   const catalog=window.ElysiumSurfaceCatalog||{};
+   const texture=field('Surface texture','sceneTextureNext',[['','Keep current texture'],...Object.entries(catalog).map(([k,v])=>[k,Array.isArray(v)?String(v[1]||k):typeof v==='object'?String(v.name||v.label||k):String(v||k)])],draft.texture,v=>draft.texture=v);
+   const appOptions=[['','Open category only'],...apps(s).map(x=>[x.label,x.label])];
+   if(draft.app&&!appOptions.some(x=>x[0]===draft.app))appOptions.push([draft.app,draft.app+' (saved; verify before use)']);
+   const app=field('App to open','sceneAppNext',appOptions,draft.app,v=>draft.app=v);
+   fields.append(theme.wrap,layout.wrap,texture.wrap,app.wrap);panel.append(fields);
+   const actions=el('div');actions.className='sceneActionsNext';
+   const loadApps=button('Preview category / load apps',()=>{if(!activateTab(s)){status.textContent='This tab is unavailable. Enable Work in Settings first.';return}
+    if(draft.app&&!apps(s).some(x=>x.label===draft.app))draft.app='';
+    paintPanel();status.textContent='Loaded the current category. Choose an app or leave Open category only; nothing was launched.'});
+   const capture=button('Use current appearance',()=>{draft.theme=Object.hasOwn(themeCatalog(),document.body.dataset.theme)?document.body.dataset.theme:'';draft.layout=Object.hasOwn(layouts,document.body.dataset.elysiumLayout)?document.body.dataset.elysiumLayout:'';draft.texture=Object.hasOwn(catalog,document.body.dataset.texture37)?document.body.dataset.texture37:'';paintPanel();status.textContent='Current theme, layout and texture copied into this draft.'});
+   const save=button('Save scene',saveState);save.dataset.sceneSave='';
+   const go=button('Run saved scene',()=>run(s));go.dataset.sceneRun=s.id;go.disabled=!state[s.id].enabled;
+   actions.append(loadApps,capture,save,go);panel.append(actions);
+   // Refresh run availability without recreating the panel when saving.
+   save.addEventListener('click',()=>{go.disabled=!state[s.id].enabled});
+  }
+  function open(){
+   state=load();loadLighting();showLighting();if(settings.open)settings.close();
+   const quick=document.getElementById('elyCouchQuick');if(quick?.open)quick.close();
+   if(!dialog.open){choose(selected);dialog.showModal();cardMap[selected].focus()}
+  }
+  function mount(){
+   const grid=settings.querySelector('[data-settings-tools40] .toolGrid40');
+   if(grid&&!grid.querySelector('[data-ely-scenes]')){const b=button('Activity scenes',open);b.dataset.elyScenes='';grid.append(b)}
+   const quick=document.querySelector('#elyCouchQuick .couchControlsNext');
+   if(quick){
+    if(!quick.querySelector('[data-ely-scenes]')){const b=button('Activity scenes',open);b.dataset.elyScenes='';quick.insertBefore(b,quick.lastElementChild)}
+    for(const s of defs){
+     const old=quick.querySelector('[data-ely-scene-shortcut="'+s.id+'"]');
+     if(!state[s.id].enabled){old?.remove();continue}
+     if(!old){const b=button(s.name,()=>{open();choose(s.id);run(s)});b.dataset.elySceneShortcut=s.id;b.title='Run saved '+s.name+' scene';quick.insertBefore(b,quick.lastElementChild)}
+    }
+   }
+  }
+  if(personal)new MutationObserver(mount).observe(settings,{childList:true,subtree:true});mount();
+  if(personal&&typeof switchView==='function'){const old=switchView;switchView=function(v,...args){if(v===false&&dialog.open){dialog.close();return}return old.call(this,v,...args)}}
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+
+// Last locally launched game is independent, explicit opt-in. Only a title,
+// timestamp and bounded launch capability cross the native/browser boundary.
+(()=>{let pending=false,last=0;function read(){
+ if(pending||document.hidden||Date.now()-last<1200)return;pending=true;last=Date.now();
+ const probe=document.createElement('script');probe.src=new URL('last-local-game-state.js?at='+Date.now(),location.href).href;
+ const publish=()=>{pending=false;probe.remove();const item=window.ElysiumLastLocalGame;
+  if(item&&typeof item.title==='string'&&item.title.length<=240&&Number.isSafeInteger(item.at)&&/^[a-f0-9]{64}$/.test(item.cap))document.body.dataset.elyLastLocalGame=JSON.stringify(item);
+  else delete document.body.dataset.elyLastLocalGame;
+  document.dispatchEvent(new Event('elysium:local-game-updated'));
+ };
+ probe.onload=publish;probe.onerror=()=>{window.ElysiumLastLocalGame=null;publish()};document.head.append(probe)
+ }window.addEventListener('focus',read);document.addEventListener('visibilitychange',read);
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',read,{once:true});else read();
 })();

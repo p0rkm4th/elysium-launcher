@@ -50,6 +50,29 @@ const HistoryView=(()=>{
   const rank=e=>partial(e)?2:named(e)?1:0;
   return kind==='watch'?rows.sort((a,b)=>rank(b)-rank(a)||(observation(b)?.at||b.at)-(observation(a)?.at||a.at)):rows;
  }
+ // One cross-tab continuation, ranked by actual session recency rather than
+ // the largest play count or an older unfinished title. Preserve the best
+ // observed playback evidence if that exact title was opened again later.
+ function universalContinue(events){
+  if(!Array.isArray(events))return null;
+  const valid=e=>{
+   if(!e||typeof e.title!=='string'||!e.title.trim()||!Number.isFinite(e.at)||typeof e.url!=='string')return false;
+   if(e.kind==='watch')return (named(e)&&e.source!=='manual'||namedOpen(e))&&namedOpen({...e,evidence:'opened',source:'results'});
+   if(e.kind!=='play'||e.evidence!=='opened')return false;
+   try{const u=new URL(e.url);return !u.username&&!u.password&&(['http:','https:'].includes(u.protocol)||/^elysium:\/\/(?:ps5|steam|moon|retro|dolphin|ps2|psp)$/.test(e.url)||e.url==='elysium-flashpoint://play')}catch{return false}
+  };
+  const rows=events.filter(valid);
+  const when=e=>Math.max(e.at,Number.isFinite(observation(e)?.at)?observation(e).at:0);
+  const recent=rows.reduce((best,e)=>!best||when(e)>when(best)?e:best,null);
+  if(!recent)return null;
+  // Reopening an exact title must not replace its known player position.
+  if(recent.kind==='watch'){
+   const played=rows.filter(e=>e.url===recent.url&&e.kind==='watch'&&named(e))
+     .reduce((best,e)=>!best||when(e)>when(best)?e:best,null);
+   if(played)return played;
+  }
+  return recent;
+ }
  function resumeURL(event){
   if(event.source==='youtube'&&partial(event)){
    try{const u=new URL(event.url);if(u.origin==='https://www.youtube.com'&&u.pathname==='/watch'&&/^[A-Za-z0-9_-]{11}$/.test(u.searchParams.get('v')||'')){u.searchParams.set('t',String(Math.floor(event.progress.position)));return u.href}}catch{}
@@ -278,5 +301,5 @@ const HistoryView=(()=>{
   async function update(task){const r=await task;if(r?.ok&&Array.isArray(r.events)){state=r;problem='';render()}else{problem=r?.error||'Helper did not respond. Retry connection.';render()}return r}
   render();return {refresh:()=>update(request('history:read')),render};
  }
- return {el,button,request,mount,link,groups,resumeEvents,resumeLink,resumeURL,partial,detail,roulettePool,roulettePick,rouletteDetail};
+ return {el,button,request,mount,link,groups,resumeEvents,resumeLink,resumeURL,partial,detail,roulettePool,roulettePick,rouletteDetail,universalContinue};
 })();

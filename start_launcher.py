@@ -13,8 +13,8 @@ from urllib.error import URLError
 from urllib.request import build_opener,ProxyHandler,Request
 from urllib.parse import urlencode
 
-from elysium_update import PORTS, regular
-from desktop_tools import find_brave,extend_home_overlay_manifest,extend_private_watch_results,extend_private_rom_search,register_helper_protocol,helper_protocol_scheme
+from elysium_update import PORTS, regular, smart_library_resume_protocol
+from desktop_tools import find_brave,extend_home_overlay_manifest,extend_private_watch_results,extend_private_rom_search,register_helper_protocol,helper_protocol_scheme,lighting_protocol_request
 
 ROOT=Path(__file__).resolve().parent
 
@@ -88,6 +88,8 @@ def main():
     channel="private" if (app/"private26.js").is_file() else "public"
     request=None
     if args.recover_uri is not None:
+        if lighting_protocol_request(ROOT,channel,args.recover_uri):return
+        if smart_library_resume_protocol(ROOT,channel,args.recover_uri):return
         request=recovery_request(args.recover_uri,channel);args.no_open=True;args.retry_start=True
         # A browser can request only recovery, never arbitrary execution.
         # Avoid repeatedly restarting a service on rapid link clicks.

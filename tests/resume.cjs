@@ -14,8 +14,8 @@ const events=[
  try{
   for(const edition of (process.env.ELYSIUM_TEST_EDITIONS||'public,private').split(','))for(const viewport of [{width:390,height:720},{width:1280,height:720},{width:3840,height:2160}]){
    const p=await browser.newPage({viewport,bypassCSP:true});await p.addInitScript(rows=>{
-    window.chrome=window.chrome||{};
-    Object.defineProperty(window.chrome,'runtime',{value:{sendMessage:async m=>{if(m.type==='history:read')return {ok:true,enabled:true,events:rows};if(m.type==='home:state')return {ok:true,enabled:false,hosts:[]};window.resumeMessages.push(m);return {ok:true}}},configurable:true});
+    window.chrome=window.chrome||{};window.resumeRows=rows;window.resumeEnabled=true;
+    Object.defineProperty(window.chrome,'runtime',{value:{sendMessage:async m=>{if(m.type==='history:read')return {ok:true,enabled:window.resumeEnabled,events:window.resumeRows};if(m.type==='home:state')return {ok:true,enabled:false,hosts:[]};window.resumeMessages.push(m);return {ok:true}}},configurable:true});
     window.resumeMessages=[];
    },events);
    const app=path.join(process.argv[2],edition,'Elysium','Elysium.html');
@@ -24,12 +24,19 @@ const events=[
    await p.addScriptTag({path:path.join(src,'history-view.js')});
    await p.addScriptTag({path:path.join(src,'launcher-history.js')});
    const shelf=p.locator('.ehQuick');p.setDefaultTimeout(8000);
-   await shelf.getByRole('link',{name:/A film/}).waitFor();assert.equal(await shelf.getAttribute('aria-label'),'Continue watching');
-   assert.equal(await shelf.locator('a.ehResumeCard').count(),3);
-   assert.equal(await shelf.locator('progress').count(),2);
+   await shelf.getByRole('link',{name:/Flashpoint Infinity.*Reopen app/}).waitFor();
+   assert.equal(await shelf.getAttribute('aria-label'),'Last session');
+   assert.equal(await shelf.locator('a.ehResumeCard').count(),1);
+   assert.equal(await shelf.locator('progress').count(),0);
+   assert.equal(await shelf.getByRole('link',{name:/Flashpoint Infinity/}).getAttribute('href'),'elysium-flashpoint://play');
+   await p.evaluate(()=>{window.resumeRows.find(e=>e.id==='b').progress.at=1500;window.dispatchEvent(new Event('focus'))});
+   await shelf.getByRole('link',{name:/Clip episode/}).waitFor();
+   assert.equal(await shelf.locator('a.ehResumeCard').count(),1);
+   assert.equal(await shelf.locator('progress').count(),1);
    assert.equal(await shelf.getByRole('link',{name:/Clip episode/}).getAttribute('href'),'https://www.youtube.com/watch?v=1a2b3c4d5e6&t=99');
-   assert.equal(await shelf.getByRole('link',{name:/A film/}).getAttribute('href'),'https://www.netflix.com/watch/1234');
-   assert.equal(await shelf.getByText('Netflix',{exact:true}).count(),0); // app opens do not create Watch resume cards
+   await shelf.locator('a').focus();
+   await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   assert.equal(await shelf.locator('a:focus').count(),1);
    const badge=p.locator('#elyHistoryEntry');
    assert.equal(await badge.locator('svg').count(),1);
    assert.equal(await badge.evaluate(e=>getComputedStyle(e,'::before').content),'none');
@@ -37,9 +44,12 @@ const events=[
    await p.locator('#elyHistoryEntry').click();
    const openLink=p.locator('#elyHistoryDialog').getByRole('link',{name:/An open-web episode.*Reopen link.*playback not observed/});await openLink.waitFor();
    assert.equal(await openLink.getAttribute('href'),'https://example.com/episodes/4');
+   assert.equal(await p.locator('#elyHistoryDialog').getByRole('link',{name:/A film/}).getAttribute('href'),'https://www.netflix.com/watch/1234');
    await p.locator('#elyHistoryDialog').getByRole('button',{name:'Done'}).click();
    await p.locator('#play').click();
-   await shelf.getByRole('link',{name:/Flashpoint Infinity/}).waitFor();assert.equal(await shelf.getAttribute('aria-label'),'Reopen Play apps');
+   await shelf.getByRole('link',{name:/Clip episode/}).waitFor(); // same session across tabs
+   await p.evaluate(()=>{window.resumeRows.find(e=>e.id==='e').at=1600;window.dispatchEvent(new Event('focus'))});
+   await shelf.getByRole('link',{name:/Flashpoint Infinity/}).waitFor();assert.equal(await shelf.getAttribute('aria-label'),'Last session');
    assert.equal(await shelf.getByRole('link',{name:/Flashpoint Infinity.*Reopen app/}).getAttribute('href'),'elysium-flashpoint://play');
    assert.equal(await shelf.locator('progress').count(),0);
    await p.evaluate(()=>document.dispatchEvent(new Event('elysium:flashpoint-launch')));
@@ -51,6 +61,14 @@ const events=[
    await p.locator('#elyHistoryDialog').getByRole('link',{name:/Dolphin.*Reopen app/}).focus();
    await p.keyboard.press('Tab');
    assert.ok(await p.locator('#elyHistoryDialog :focus').count());
+   await p.locator('#elyHistoryDialog').getByRole('button',{name:'Done'}).click();
+   await p.evaluate(()=>{document.body.dataset.elyLastLocalGame=JSON.stringify({title:'Fixture local game',at:2000,cap:'a'.repeat(64)});document.dispatchEvent(new Event('elysium:local-game-updated'))});
+   const native=shelf.getByRole('link',{name:/Fixture local game.*Reopen local game/});await native.waitFor();
+   assert.equal(await native.getAttribute('href'),'elysium-helper-'+edition+'://game-resume/'+'a'.repeat(64));
+   await p.evaluate(()=>{delete document.body.dataset.elyLastLocalGame;document.dispatchEvent(new Event('elysium:local-game-updated'))});
+   await shelf.getByRole('link',{name:/Flashpoint Infinity/}).waitFor();
+   await p.evaluate(()=>{window.resumeEnabled=false;window.dispatchEvent(new Event('focus'))});
+   await shelf.waitFor({state:'hidden'});
    await p.close();console.log('PASS',edition,viewport.width,'resume cards, truthful Play actions, exact links and focus');
   }
  }finally{await browser.close()}

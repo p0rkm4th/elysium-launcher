@@ -866,7 +866,7 @@ def import_franchise_pack(install, filename):
 # cookies, passwords, extension storage, emulator files, or the rest of HOME.
 PERSONALIZATION_KEYS=frozenset(("hauntTV","elysiumThemeUsage21","elysium.public.profile.v1",
     "elysium.public.usage.v1","elysium.texture.v1","elysium.surface.v1","elysium.wallpaper.source.v1",
-    "elysium.wallpaper.image.v1","elysium.wallpaper.adaptive.v1","elysium.controller.mapping.v1","elysiumPlayScope27","elysium.underworld.activity.v1","elysium.idle.studio.v1","elysium.idle.image.v1","elysium.watch.search.providers.v1","elysium.watch.optional.apps.v1","elysium.layout.v1","elysium.couch.calibration.v1","elysium.workshop.palette.v1"))
+    "elysium.wallpaper.image.v1","elysium.wallpaper.adaptive.v1","elysium.controller.mapping.v1","elysiumPlayScope27","elysium.underworld.activity.v1","elysium.idle.studio.v1","elysium.idle.image.v1","elysium.watch.search.providers.v1","elysium.watch.optional.apps.v1","elysium.layout.v1","elysium.couch.calibration.v1","elysium.workshop.palette.v1","elysium.activity.scenes.v1"))
 PERSONALIZATION_LIMIT=12*1024*1024
 BACKUP_MEDIA={".png",".jpg",".jpeg",".webp",".gif",".ico",".avif",".svg"}
 
@@ -1210,7 +1210,7 @@ def companion_saved_queue(app):
     except (OSError,ValueError,TypeError,AttributeError):return []
 
 
-def companion_phone_page(path,queue,nonce):
+def companion_phone_page(path,queue,nonce,audio_html=""):
     esc=html.escape
     controls=''.join(f'<button name="action" value="{a}" class="{a}">{label}</button>' for a,label in (("up","↑"),("left","←"),("select","Select"),("right","→"),("down","↓"),("back","Back"),("home","Watch"),("keyboard","Keyboard")))
     action=esc(path+"/command",quote=True)
@@ -1224,7 +1224,7 @@ def companion_phone_page(path,queue,nonce):
 <main><h1>ELYSIUM</h1><p>Companion dashboard · trusted home Wi-Fi · pairing expires automatically</p>
 <section><h2>Remote</h2><form id="nav" method="post" action="'''+action+'">'+controls+'''</form><div id="touchPad" role="group" aria-label="Swipe navigation pad">Swipe to move · tap to select</div><p id="remoteStatus" role="status">TV navigation works while the launcher is focused.</p></section>
 <section><h2>Phone keyboard</h2><form method="post" action="'''+action+'''"><input type="hidden" name="action" value="text"><label>Search on Elysium<input name="text" maxlength="180" required placeholder="Type a movie, show or game"></label><button>Send to TV search</button></form><p>Fills the launcher search field only. Does not submit or type into another app.</p></section>
-<section><h2>Media queue</h2><p>Build a list without interrupting the TV. The TV opens or searches an item only when someone chooses it.</p><form method="post" action="'''+action+'''"><input type="hidden" name="action" value="queue-add"><label>Title<input name="title" maxlength="100" required></label><label>Media link (optional)<input name="url" type="url" maxlength="600" placeholder="https://…"></label><button>Add to queue</button></form>'''+queue_content+'''</section></main>
+<section><h2>Media queue</h2><p>Build a list without interrupting the TV. The TV opens or searches an item only when someone chooses it.</p><form method="post" action="'''+action+'''"><input type="hidden" name="action" value="queue-add"><label>Title<input name="title" maxlength="100" required></label><label>Media link (optional)<input name="url" type="url" maxlength="600" placeholder="https://…"></label><button>Add to queue</button></form>'''+queue_content+'''</section>'''+audio_html+'''</main>
 <script nonce="'''+nonce+'''">(()=>{const nav=document.getElementById('nav'),pad=document.getElementById('touchPad'),status=document.getElementById('remoteStatus');let start=null,busy=false,pending=[];function send(action){if(pending.length>=4){status.textContent='Remote busy; wait a moment.';return}pending.push({action,at:performance.now()});drain()}async function drain(){if(busy)return;busy=true;nav.setAttribute('aria-busy','true');try{while(pending.length){const next=pending.shift();if(performance.now()-next.at>1000){status.textContent='Remote connection is slow; old input skipped.';continue}status.textContent='Sending…';const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),1500);try{const r=await fetch(nav.getAttribute('action'),{method:'POST',body:new URLSearchParams({action:next.action}),credentials:'same-origin',signal:timeout.signal});status.textContent=r.ok?'Sent to launcher if focused.':r.status===429?'Remote busy; try again.':'Pairing unavailable; reopen Elysium to pair again.';if(!r.ok){pending=[];break}}catch{status.textContent='Could not reach the TV.';pending=[];break}finally{clearTimeout(timer)}await new Promise(r=>setTimeout(r,100))}}finally{busy=false;nav.setAttribute('aria-busy','false')}}nav.addEventListener('submit',e=>{if(!e.submitter)return;e.preventDefault();send(e.submitter.value)});pad.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY];pad.setPointerCapture(e.pointerId)});pad.addEventListener('pointerup',e=>{if(!start)return;const dx=e.clientX-start[0],dy=e.clientY-start[1];start=null;send(Math.max(Math.abs(dx),Math.abs(dy))<22?'select':Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy>0?'down':'up')});pad.addEventListener('pointercancel',()=>start=null)})()</script>'''
 
 
@@ -1260,7 +1260,7 @@ def companion_remove_queue(app, item, session=None):
 class PhoneRemote:
     """One time-limited, opt-in LAN navigation session. No desktop or shell access."""
     ACTIONS=frozenset(("up","down","left","right","select","back","home","keyboard"))
-    def __init__(self,app,raw=""):
+    def __init__(self,app,raw="",audio=False):
         from http.server import BaseHTTPRequestHandler,HTTPServer
         from secrets import token_urlsafe,compare_digest
         from threading import Thread,Lock
@@ -1269,7 +1269,7 @@ class PhoneRemote:
         import time
         self.app=app;self.address=remote_lan_address(raw);self.token=token_urlsafe(18)
         self.id=token_urlsafe(12);self.expires=time.time()+600;self.deadline=time.monotonic()+600;self.commands=[];self.queue=companion_saved_queue(app);self.seq=0;self.peer=None;self.last=0.0;self.page_nonce=token_urlsafe(18)
-        self.lock=Lock();self.running=True;outer=self
+        self.lock=Lock();self.running=True;self.audio_enabled=audio is True;self.audio_snapshot=None;self.audio_message="";outer=self
         allowed=IPv4Network(self.address+"/24",strict=False)
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
@@ -1283,7 +1283,8 @@ class PhoneRemote:
                 except ValueError:return False
                 return outer.running and time.monotonic()<outer.deadline and peer in allowed and self.headers.get("Host")==outer.host and self.path.isascii() and compare_digest(self.path,path) and (outer.peer is None or outer.peer==str(peer))
             def page(self):
-                self.send(200,companion_phone_page(outer.path,outer.queue,outer.page_nonce))
+                audio_html=audio_panel(phone=True,path=outer.path,snapshot=outer.audio_snapshot,message=outer.audio_message) if outer.audio_enabled else ""
+                self.send(200,companion_phone_page(outer.path,outer.queue,outer.page_nonce,audio_html))
             def do_GET(self):
                 if not self.permitted(outer.path):self.send(403,"Pairing link expired or unavailable.");return
                 with outer.lock:
@@ -1299,7 +1300,17 @@ class PhoneRemote:
                     action=fields.get("action",[""])[0]
                     with outer.lock:
                         now=time.monotonic()
-                        if action=="queue-add":
+                        if action in ("audio-refresh","audio-up","audio-down","audio-mute","audio-output") and outer.audio_enabled:
+                            if now-outer.last<.25:
+                                self.send(429,"Remote busy. Try again.");return
+                            outer.last=now
+                            try:
+                                outer.audio_message=audio_action(action[6:],fields.get("target",[""])[0]) if action!="audio-refresh" else ""
+                                outer.audio_snapshot=audio_snapshot()
+                            except (ValueError,OSError,TypeError,KeyError,subprocess.SubprocessError) as err:
+                                outer.audio_message="Audio unavailable: "+str(err);outer.audio_snapshot=None
+                                self.send(409,html.escape(outer.audio_message));return
+                        elif action=="queue-add":
                             if len(outer.queue)>=20:raise ValueError()
                             title,url=companion_item(fields.get("title",[""])[0],fields.get("url",[""])[0])
                             candidate=outer.queue+[dict(id=token_urlsafe(12),title=title,url=url)]
@@ -1559,6 +1570,12 @@ def repair_report(install, play_lines=(), play_active=False):
         add("Play setup", "attention" if problems else "reported", f"{problems} possible issue(s) in the most recent setup log." if problems else "No known failure phrases found in this session's setup log; this is not proof that every game client works.")
     else:
         add("Play setup", "unknown", "No setup result recorded in this helper session.")
+    try:
+        import play_setup
+        flash=play_setup.registered_flashpoint(install)
+        add("Flashpoint", "ok" if flash else "unknown", "The registered Flashpoint entry is present." if flash else "No verified Flashpoint launch target; use Play Setup or Flashpoint link settings if you installed it.")
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, AttributeError):
+        add("Flashpoint", "unknown", "Unable to verify the registered launch target.")
     add("Updater", "attention" if (install.state/"pending").exists() else "reported",
         "An interrupted update record remains. Reopen the desktop launcher for its normal recovery, or use the documented installer." if (install.state/"pending").exists() else
         "Offline check complete. Use Check for updates to compare with GitHub; Repair Center does not contact it automatically.")
@@ -1600,6 +1617,57 @@ def restore_missing_release_extension(install):
             done.append(name)
         except FileExistsError: continue
     return ("Restored "+", ".join(done)+". " if done else "No missing assets were available in this release. ") + "Review the remaining checks; existing files were not overwritten."
+
+
+def repair_all_missing(install):
+    """Restore only missing allowlisted application files, never personal data.
+    If a release is needed, enforce the exact installed stable/test revision.
+    """
+    from elysium_update import (latest, latest_test, payload, fetch, FILES,
+                                NATIVE_FILES, Install, regular, repair_extension_stylesheet)
+    from secrets import compare_digest
+    if (install.state/"pending").exists() or (install.state/"pending").is_symlink():
+        raise ValueError("An interrupted update must be recovered by the desktop launcher first.")
+    # The private legacy stylesheet has a bundled exact copy; no network needed.
+    changed=[]
+    try:
+        folder=Install.directory(install.app/"Results")
+        if (folder/"manifest.json").is_file() and not (folder/"start.css").exists():
+            repair_extension_stylesheet(install)
+            if (folder/"start.css").is_file():changed.append("Results/start.css")
+    except (OSError,ValueError,TypeError,KeyError):pass
+    missing={}
+    for name in sorted(FILES[install.channel] | NATIVE_FILES):
+        if name in ("Results/manifest.json","Elysium.html"):continue  # private manifests and launcher entry are not repair targets
+        base=install.root if name in NATIVE_FILES else install.app
+        relative=name.split("/",1)[1] if name in NATIVE_FILES else name
+        p=base
+        for part in relative.split("/")[:-1]:
+            p=p/part
+            if not p.exists() and not p.is_symlink():break
+            Install.directory(p)
+        else:
+            p=p/relative.split("/")[-1]
+            if p.exists() or p.is_symlink():regular(p)
+            else:missing[name]=p
+    if not missing:
+        return ("Restored "+", ".join(changed)+". " if changed else "No eligible missing files found. ")+"Personal files and installed apps are unchanged."
+    version=install.version;revision=install.test_revision
+    found,asset=latest_test(install.channel) if revision is not None else latest(install.channel)
+    if found!=(revision if revision is not None else version) or not asset:
+        raise ValueError("No verified package matching the exact installed build. Use Check for updates or the documented repair installer.")
+    url,digest,size=asset;data=fetch(url,size)
+    if len(data)!=size or not compare_digest(hashlib.sha256(data).hexdigest(),digest):
+        raise ValueError("Repair package verification failed.")
+    files=payload(data,install.channel,version)
+    for name,p in missing.items():
+        if not files.get(name):continue
+        Install.directory(p.parent)
+        try:
+            write_new(p,files[name],0o755 if name.endswith(".sh") else 0o644);changed.append(name)
+        except FileExistsError:continue
+    # Do not claim that the unpacked extension is enabled or actually loaded.
+    return ("Restored "+", ".join(changed)+". " if changed else "No eligible files available in the matching package. ")+"Existing data was untouched. Review remaining checks and reload the Helper if required."
 
 
 def couch_volume(action):
@@ -2356,6 +2424,387 @@ def dashboard_look_css(look):
     elif layout=="dock":css+="body{max-width:52rem}"
     css+="@media(max-width:600px){body{margin:4vh auto}}"
     return css
+
+
+
+"""Optional, on-demand, verified system audio controls (no elevation or shell)."""
+# All imports intentionally local so this block can be integrated into desktop_tools.py
+# without requiring new dependencies or replacing existing helper entry points.
+
+from threading import RLock as _audio_RLock
+_audio_lock = _audio_RLock()
+
+
+def _audio_command(executable, *args):
+    import os, subprocess
+    result = subprocess.run([executable, *args], check=True, timeout=2,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True, encoding="utf-8", errors="replace",
+                            env={**os.environ, "LC_ALL":"C"})
+    if len(result.stdout) > 262144:
+        raise ValueError("Audio device response is too large.")
+    return result.stdout.strip()
+
+
+def _audio_pulse_snapshot(executable):
+    import json, re
+    rows = json.loads(_audio_command(executable, "--format=json", "list", "sinks"))
+    default = _audio_command(executable, "get-default-sink")
+    if not isinstance(rows, list) or not 0 < len(rows) <= 64:
+        raise ValueError("No supported audio output is available.")
+    devices = []
+    current = None
+    for row in rows:
+        name = row.get("name", "")
+        index = row.get("index")
+        if type(index) is not int or not 0 <= index < 2**32 or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,240}", name):
+            continue
+        device = {"id":str(index), "name":str(row.get("description") or name)[:140], "native":name}
+        devices.append(device)
+        if name == default:
+            levels = [float(v["value_percent"].rstrip("%")) for v in row["volume"].values()]
+            if not levels or not all(0 <= v <= 1000 for v in levels) or type(row.get("mute")) is not bool:
+                raise ValueError("Current volume could not be read.")
+            current = {"default":device["id"], "level":round(sum(levels)/len(levels)), "muted":row["mute"]}
+    if current is None:
+        raise ValueError("Default audio output could not be located.")
+    return dict(backend="PulseAudio / PipeWire compatibility", devices=devices,
+                switchable=True, settings=False, **current)
+
+
+def _audio_wire_snapshot(executable):
+    import re
+    # Standard tree from wpctl status: only parse the Audio > Sinks subsection.
+    # Do not treat sources, ports, filters or streams as playback devices.
+    rows = _audio_command(executable, "status").splitlines()
+    active = False
+    devices = []
+    default = None
+    for line in rows:
+        if re.search(r"\bSinks:\s*$", line):
+            active = True
+            continue
+        if not active:
+            continue
+        if re.search(r"(?:├─|└─)\s*[^:]+:\s*$",line) or (line and line[0].isalpha()):
+            break
+        m = re.search(r"(\*)?\s*(\d{1,10})\.\s+(.+?)(?:\s+\[vol:.*)?\s*$", line)
+        if not m:
+            continue
+        item = {"id":m[2],"name":m[3].strip()[:140]}
+        devices.append(item)
+        if m[1]:
+            default = item["id"]
+    if not devices or len(devices)>64 or default is None:
+        raise ValueError("Default playback device could not be identified.")
+    value = _audio_command(executable, "get-volume", "@DEFAULT_AUDIO_SINK@")
+    m = re.fullmatch(r"Volume:\s*([0-9]+(?:\.[0-9]+)?)\s*(\[MUTED\])?",value)
+    if not m or not 0 <= float(m[1]) <= 10:
+        raise ValueError("Current volume could not be read.")
+    return {"backend":"PipeWire","devices":devices,"default":default,
+            "level":round(float(m[1])*100),"muted":bool(m[2]),"switchable":True,"settings":False}
+
+
+def _audio_windows(action=None,level=None):
+    """Documented Windows Core Audio: IMMDeviceEnumerator, IAudioEndpointVolume.
+    No undocumented IPolicyConfig or registry default-output manipulation.
+    """
+    import ctypes as c
+    from uuid import UUID
+    from ctypes.wintypes import DWORD, BOOL
+    class GUID(c.Structure):
+        _fields_=[("bytes",c.c_ubyte*16)]
+    def guid(s):
+        return GUID((c.c_ubyte*16).from_buffer_copy(UUID(s).bytes_le))
+    class KEY(c.Structure):
+        _fields_=[("fmtid",GUID),("pid",DWORD)]
+    class VALUE(c.Union):
+        _fields_=[("pwszVal",c.c_wchar_p),("reserved",c.c_void_p*2)]
+    class PROP(c.Structure):
+        _fields_=[("vt",c.c_ushort),("r1",c.c_ushort),("r2",c.c_ushort),("r3",c.c_ushort),("value",VALUE)]
+
+    ole=c.windll.ole32
+    HRESULT=c.c_long
+    ptr=c.c_void_p
+    def check(hr):
+        if hr<0:
+            raise OSError("Windows audio API returned 0x%08X."%(hr&0xFFFFFFFF))
+    def method(obj,index,restype,*args):
+        return c.WINFUNCTYPE(restype,ptr,*args)(c.cast(obj,c.POINTER(c.POINTER(ptr))).contents[index])
+    def call(obj,index,argtypes,*args):
+        check(method(obj,index,HRESULT,*argtypes)(obj,*args))
+    def release(obj):
+        if obj:
+            method(obj,2,c.c_ulong)(obj)
+    def endpoint_id(obj):
+        result=ptr()
+        call(obj,5,[c.POINTER(ptr)],c.byref(result))
+        try:
+            return c.wstring_at(result)
+        finally:
+            ole.CoTaskMemFree.argtypes=[ptr];ole.CoTaskMemFree(result)
+    def label(obj):
+        store=ptr();prop=PROP()
+        try:
+            call(obj,4,[DWORD,c.POINTER(ptr)],0,c.byref(store))
+            key=KEY(guid("a45c254e-df1c-4efd-8020-67d146a850e0"),14)
+            call(store,5,[c.POINTER(KEY),c.POINTER(PROP)],c.byref(key),c.byref(prop))
+            if prop.vt==31 and prop.value.pwszVal:
+                return str(prop.value.pwszVal)[:140]
+            return "Playback device"
+        except OSError:
+            return "Playback device"
+        finally:
+            ole.PropVariantClear.argtypes=[c.POINTER(PROP)];ole.PropVariantClear(c.byref(prop))
+            release(store)
+
+    ole.CoInitializeEx.argtypes=[ptr,DWORD];ole.CoInitializeEx.restype=HRESULT
+    hr=ole.CoInitializeEx(None,2)
+    own_com=hr>=0
+    if not own_com and (hr&0xFFFFFFFF)!=0x80010106:check(hr)
+    enum=ptr();device=ptr();endpoint=ptr();collection=ptr()
+    try:
+        clsid=guid("bcde0395-e52f-467c-8e3d-c4579291692e")
+        iid=guid("a95664d2-9614-4f35-a746-de8db63617e6")
+        ole.CoCreateInstance.argtypes=[c.POINTER(GUID),ptr,DWORD,c.POINTER(GUID),c.POINTER(ptr)]
+        ole.CoCreateInstance.restype=HRESULT
+        check(ole.CoCreateInstance(c.byref(clsid),None,1,c.byref(iid),c.byref(enum)))
+        # eRender=0, eMultimedia=1; target the normal media endpoint.
+        call(enum,4,[c.c_int,c.c_int,c.POINTER(ptr)],0,1,c.byref(device))
+        default=endpoint_id(device)
+        audio_iid=guid("5cdf2c82-841e-4546-9722-0cf74078229a")
+        call(device,3,[c.POINTER(GUID),DWORD,ptr,c.POINTER(ptr)],c.byref(audio_iid),23,None,c.byref(endpoint))
+        scalar=c.c_float();muted=BOOL()
+        if action=="level":
+            call(endpoint,7,[c.c_float,ptr],float(level)/100,None)
+        elif action=="mute":
+            call(endpoint,14,[BOOL,ptr],bool(level),None)
+        call(endpoint,9,[c.POINTER(c.c_float)],c.byref(scalar))
+        call(endpoint,15,[c.POINTER(BOOL)],c.byref(muted))
+        if not 0 <= scalar.value <= 1:
+            raise ValueError("Windows volume level could not be read.")
+        devices=[{"id":default,"name":label(device)}]
+        try:
+            call(enum,3,[c.c_int,DWORD,c.POINTER(ptr)],0,1,c.byref(collection))
+            count=c.c_uint()
+            call(collection,3,[c.POINTER(c.c_uint)],c.byref(count))
+            for i in range(min(count.value,64)):
+                obj=ptr()
+                try:
+                    call(collection,4,[c.c_uint,c.POINTER(ptr)],i,c.byref(obj))
+                    key=endpoint_id(obj)
+                    if key!=default:
+                        devices.append({"id":key,"name":label(obj)})
+                finally:release(obj)
+        except OSError:
+            # Enumeration failure must not invalidate a verified volume reading.
+            pass
+        return {"backend":"Windows Core Audio","devices":devices,"default":default,
+                "level":round(scalar.value*100),"muted":bool(muted.value),
+                "switchable":False,"settings":True}
+    finally:
+        for obj in (collection,endpoint,device,enum):release(obj)
+        if own_com:ole.CoUninitialize()
+
+
+def _audio_backend():
+    import os, shutil, subprocess
+    if os.name=="nt":
+        return "windows",None,_audio_windows()
+    for kind,snapshot in (("pactl",_audio_pulse_snapshot),("wpctl",_audio_wire_snapshot)):
+        executable=shutil.which(kind)
+        if executable:
+            try:
+                return kind,executable,snapshot(executable)
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError):
+                continue
+    raise ValueError("No supported playback endpoint is accessible. Use your OS audio settings.")
+
+
+def audio_snapshot():
+    with _audio_lock:
+        return _audio_backend()[2]
+
+
+def audio_action(action,target=""):
+    with _audio_lock:
+        return _audio_action_unlocked(action,target)
+
+
+def _audio_action_unlocked(action,target=""):
+    """Apply exactly one explicit action, then verify the resulting OS state."""
+    import os
+    if action not in ("up","down","mute","output","settings"):
+        raise ValueError("Unknown audio action.")
+    if action=="settings":
+        if os.name!="nt":
+            raise ValueError("OS audio settings is a Windows-only action.")
+        os.startfile("ms-settings:sound")
+        return "Windows Sound Settings requested. Choose the playback output there and refresh."
+    kind,exe,before=_audio_backend()
+    if action=="output":
+        if not before["switchable"] or not isinstance(target,str) or not target.isascii() or not target.isdecimal() or len(target)>10:
+            raise ValueError("Choose a supported playback output.")
+        chosen=next((x for x in before["devices"] if x["id"]==target),None)
+        if chosen is None:raise ValueError("That playback output is no longer available. Refresh.")
+        if kind=="pactl":
+            _audio_command(exe,"set-default-sink",chosen["native"])
+        elif kind=="wpctl":
+            _audio_command(exe,"set-default",target)
+        after=_audio_pulse_snapshot(exe) if kind=="pactl" else _audio_wire_snapshot(exe)
+        if after["default"]!=target:
+            raise ValueError("Default playback output could not be verified. Refresh.")
+        return "Default playback output: "+chosen["name"]+". Existing applications may keep their previous routing."
+    if action=="mute":
+        expected=not before["muted"]
+        if kind=="windows":
+            after=_audio_windows("mute",expected)
+        elif kind=="pactl":
+            _audio_command(exe,"set-sink-mute","@DEFAULT_SINK@","1" if expected else "0");after=_audio_pulse_snapshot(exe)
+        else:
+            _audio_command(exe,"set-mute","@DEFAULT_AUDIO_SINK@","1" if expected else "0");after=_audio_wire_snapshot(exe)
+        if after["muted"]!=expected or after.get("default")!=before.get("default"):
+            raise ValueError("Mute change could not be verified. Refresh.")
+        return "Audio muted." if expected else "Audio unmuted."
+    if before["level"]>100 and action=="up":
+        raise ValueError("Volume is already above 100%; Elysium will not amplify it further.")
+    expected=max(0,min(100,before["level"]+(5 if action=="up" else -5)))
+    if kind=="windows":after=_audio_windows("level",expected)
+    elif kind=="pactl":
+        _audio_command(exe,"set-sink-volume","@DEFAULT_SINK@",str(expected)+"%");after=_audio_pulse_snapshot(exe)
+    else:
+        _audio_command(exe,"set-volume","-l","1.0","@DEFAULT_AUDIO_SINK@",str(expected)+"%");after=_audio_wire_snapshot(exe)
+    if abs(after["level"]-expected)>2 or after.get("default")!=before.get("default"):
+        raise ValueError("Volume change could not be verified. Refresh.")
+    return "System volume: "+str(after["level"])+"%."
+
+
+def audio_panel(nonce="",snapshot=None,phone=False,path="",message=""):
+    """Render only in the existing protected HTTP pages, never expose CORS."""
+    import html, subprocess
+    esc=html.escape
+    dest=esc(path+"/command" if phone else "/audio-action",quote=True)
+    token="" if phone else '<input type="hidden" name="token" value="'+esc(nonce,quote=True)+'">'
+    action_prefix="audio-" if phone else ""
+    def form(action,text):
+        return f'<form method="post" action="{dest}">{token}<button name="action" value="{action_prefix+action}">{esc(text)}</button></form>'
+    refresh=form("refresh","Refresh audio") if phone else '<p><a href="/couch">Refresh audio</a></p>'
+    report='<p role="status">'+esc(message)+'</p>' if message else ""
+    try:
+        if phone and snapshot is None:
+            return '<section><h2>System audio</h2>'+report+'<p>Read the current computer audio settings.</p>'+refresh+'</section>'
+        state=audio_snapshot() if snapshot is None else snapshot
+        if "error" in state:raise ValueError(state["error"])
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as err:
+        return '<section><h2>System audio</h2>'+report+'<p>Unavailable: '+esc(str(err))+'</p>'+refresh+'</section>'
+    devices=state["devices"];current=next((d["name"] for d in devices if d["id"]==state["default"]),"Default playback output")
+    out='<section><h2>System audio</h2>'+report+'<p><strong>'+esc(str(state["level"]))+'%</strong> · '+("Muted" if state["muted"] else "Unmuted")+' · '+esc(current)+'</p>'
+    out+='<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">'+form("down","Volume −")+form("up","Volume +")+form("mute","Unmute" if state["muted"] else "Mute")+'</div>'
+    if state["switchable"]:
+        opts="".join(f'<option value="{esc(d["id"],quote=True)}"'+(" selected" if d["id"]==state["default"] else "")+'>'+esc(d["name"])+'</option>' for d in devices)
+        out+=f'<form method="post" action="{dest}">{token}<input type="hidden" name="action" value="{action_prefix}output"><label>Playback output <select name="target">{opts}</select></label><button>Set default output</button></form>'
+    elif state["settings"]:
+        out+='<p>Detected outputs: '+esc(", ".join(d["name"] for d in devices))+".</p>"
+        out+=form("settings","Choose output in Windows Sound Settings") if not phone else '<p>Choose the output on your TV in Windows Sound Settings.</p>'
+    out+='<p>Controls apply to the computer’s system media output, not the TV amplifier or individual streaming volume. '+'System decides whether existing streams move. Refresh for a new reading.</p></section>'
+    return out.replace('</section>',refresh+'</section>')
+
+# Optional Home Assistant local-only lighting webhook integration. Webhook
+# credentials stay in native app state; only a scoped random launch capability
+# is visible to the local launcher. No cloud access, discovery or shell.
+LIGHTING_SCENES={"movie":"Movie Night","game":"Game Night","work":"Work Mode"}
+
+def lighting_url(raw):
+    from ipaddress import IPv4Address,IPv4Network
+    from urllib.parse import urlsplit
+    u=urlsplit(raw)
+    try: host=IPv4Address(u.hostname or "");port=u.port
+    except ValueError:raise ValueError("Use your Home Assistant private LAN IPv4 address and port.") from None
+    if not any(host in IPv4Network(net) for net in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):
+        raise ValueError("Use a private LAN IPv4 address.")
+    if u.scheme not in ("http","https") or u.username or u.password or u.query or u.fragment or not re.fullmatch(r"/api/webhook/[A-Za-z0-9_-]{24,160}",u.path):
+        raise ValueError("Use a local Home Assistant webhook URL with a unique secret ID of at least 24 characters.")
+    return u.geturl()
+
+def lighting_read(install):
+    from elysium_update import regular
+    p=install.state/"lighting-scenes.json"
+    if not p.exists() and not p.is_symlink():return {}
+    p=regular(p)
+    if p.stat().st_size>8192:raise ValueError("Lighting configuration is invalid.")
+    raw=json.loads(p.read_text())
+    if not isinstance(raw,dict) or set(raw)-set(LIGHTING_SCENES):raise ValueError("Lighting configuration is invalid.")
+    for key,value in raw.items():
+        if not isinstance(value,dict) or set(value)!={"url","cap"} or not re.fullmatch(r"[a-f0-9]{64}",value["cap"]):raise ValueError("Lighting configuration is invalid.")
+        lighting_url(value["url"])
+    return raw
+
+def lighting_publish(install,raw):
+    from elysium_update import atomic,regular
+    # Only this purpose-specific capability (never the webhook URL or HA
+    # credential) is available to the installed file: launcher.
+    p=install.app/"lighting-scene-state.js"
+    if p.exists() or p.is_symlink():regular(p)
+    atomic(p,("window.ElysiumLightingScenes="+json.dumps({k:v["cap"] for k,v in raw.items()})+";\n").encode())
+
+def lighting_configure(install,scene,raw=None):
+    from elysium_update import atomic,regular
+    from secrets import token_hex
+    if scene not in LIGHTING_SCENES:raise ValueError("Unknown Elysium scene.")
+    config=lighting_read(install)
+    if raw is None:config.pop(scene,None)
+    else:config[scene]={"url":lighting_url(raw),"cap":token_hex(32)}
+    path=install.state/"lighting-scenes.json"
+    if path.exists() or path.is_symlink():regular(path)
+    atomic(path,json.dumps(config).encode())
+    lighting_publish(install,config)
+    return "Lighting mapping removed." if raw is None else "Lighting mapping saved. Reload Elysium to enable the scene."
+
+def lighting_trigger(install,scene,cap):
+    from secrets import compare_digest
+    from urllib.request import Request,HTTPRedirectHandler,ProxyHandler,build_opener
+    if scene not in LIGHTING_SCENES or not isinstance(cap,str) or not re.fullmatch(r"[a-f0-9]{64}",cap):raise ValueError("Invalid lighting request.")
+    config=lighting_read(install);record=config.get(scene)
+    if not record or not compare_digest(cap,record["cap"]):raise ValueError("Lighting mapping not authorized.")
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):raise ValueError("Lighting webhook redirect refused.")
+    try:
+        opener=build_opener(ProxyHandler({}),NoRedirect())
+        with opener.open(Request(lighting_url(record["url"]),data=b"{}",headers={"Content-Type":"application/json"},method="POST"),timeout=4) as response:
+            if not 200<=response.status<300:raise ValueError("Lighting request not accepted.")
+    except (OSError,ValueError):
+        # Do not disclose the credential-bearing URL, response body, or error.
+        raise ValueError("Home Assistant lighting request did not complete.") from None
+    return "Home Assistant accepted the lighting request; actual lamp state is not verified."
+
+def lighting_page(install,nonce):
+    raw=lighting_read(install)
+    body='<p>Optional Home Assistant lighting. Create a separate <a href="https://www.home-assistant.io/triggers/webhook/" target="_blank" rel="noreferrer">local-only POST webhook</a> automation for each lighting scene. Use a private LAN IPv4 URL and a unique secret ID; use HTTPS where configured. Only use these for lighting, never locks, garage doors or other safety-sensitive devices.</p><p>Saving does not activate a scene. Once mapped, Elysium sends the lighting request when you manually run that scene. Brave may ask to open the registered Helper link. Keep the webhook URL secret.</p>'
+    for key,label in LIGHTING_SCENES.items():
+        hidden=f'<input type="hidden" name="token" value="{nonce}"><input type="hidden" name="scene" value="{key}">'
+        body+=f'<section><h2>{label}</h2><p>{"Mapped" if key in raw else "Not connected"}</p><form action="/lighting-save" method="post">{hidden}<label>Home Assistant webhook URL <input name="url" type="password" maxlength="300" required autocomplete="new-password"></label><label><input type="checkbox" name="consent" value="yes" required> This is a local-only lighting automation.</label><button>Save lighting mapping</button></form>'
+        if key in raw:
+            body+=f'<form action="/lighting-test" method="post">{hidden}<button>Test lighting now</button></form><form action="/lighting-remove" method="post">{hidden}<button>Remove mapping</button></form>'
+        body+='</section>'
+    return body
+
+def lighting_protocol_request(root,channel,uri):
+    from elysium_update import Install,atomic,regular
+    prefix=helper_protocol_scheme(channel)+"://scene/"
+    if not uri.startswith(prefix):return False
+    m=re.fullmatch(re.escape(prefix)+r"(movie|game|work)/([a-f0-9]{64})/?",uri)
+    if not m:raise ValueError("Invalid lighting link.")
+    install=Install(root,channel)
+    # Failed authorization never calls a device nor changes the status file.
+    raw=lighting_read(install);scene,cap=m.groups()
+    from secrets import compare_digest
+    if scene not in raw or not compare_digest(raw[scene]["cap"],cap):raise ValueError("Lighting mapping not authorized.")
+    try:message=lighting_trigger(install,scene,cap)
+    except ValueError:message="Lighting request failed. Check the Home Assistant mapping."
+    status=install.app/"lighting-scene-status.js"
+    if status.exists() or status.is_symlink():regular(status)
+    atomic(status,("window.ElysiumLightingStatus="+json.dumps({"scene":scene,"message":message})+";\n").encode())
+    return True
 
 
 if __name__=="__main__":

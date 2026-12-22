@@ -52,6 +52,23 @@ class Repair(unittest.TestCase):
             with patch.object(u,"latest",return_value=(version,("fixture",digest or hashlib.sha256(data).hexdigest(),len(data)))),patch.object(u,"fetch",return_value=data):
                 with self.assertRaises(ValueError):d.restore_missing_release_extension(install)
             self.assertFalse((self.folder/"helper.js").exists())
+    def test_one_click_repairs_exact_testing_revision(self):
+        install=u.Install(self.root,"private")
+        (install.state/"test-revision").write_text("12")
+        data=self.archive("private")
+        asset=("fixture",hashlib.sha256(data).hexdigest(),len(data))
+        with patch.object(u,"latest_test",return_value=(12,asset)),patch.object(u,"latest") as stable,patch.object(u,"fetch",return_value=data):
+            self.assertIn("Results/helper.js",d.repair_all_missing(install))
+            stable.assert_not_called()
+        self.assertEqual((self.folder/"helper.js").read_text(),"restored helper")
+        self.assertEqual((self.folder/"history.css").read_text(),"existing history.css")
+        self.assertEqual((self.folder/"start.css").read_bytes(),u.EXTENSION_START_CSS)
+        self.assertEqual((self.app/"personal-settings.json").read_text(),"DO NOT CHANGE")
+        (self.folder/"helper.js").unlink()
+        with patch.object(u,"latest_test",return_value=(13,asset)),patch.object(u,"fetch") as download:
+            with self.assertRaisesRegex(ValueError,"exact installed build"):d.repair_all_missing(install)
+            download.assert_not_called()
+        self.assertFalse((self.folder/"helper.js").exists())
     def test_symlink_refused(self):
         install=u.Install(self.root,"private")
         outside=self.root/"outside";outside.write_text("unchanged")

@@ -81,6 +81,13 @@ async function youtube(send,url,{seconds=125}={}){
  assert.equal((await send(launch)).ok,true);
  for(const url of ['elysium-flashpoint://play?bad=x','elysium-flashpoint://play/','elysium-flashpoint://other','elysium-flashpoint://x@play','elysium-flashpoint://play#abc'])assert.equal((await send({...launch,url})).ok,false);
  assert.equal((await state()).events.find(e=>e.url===launch.url).progress,undefined);
+ const firstLaunch=(await state()).events.find(e=>e.url===launch.url);
+ send.advance(1000);await send({...launch,url:'elysium://steam',title:'Steam'});
+ send.advance(1000);const repeated=await send(launch);assert.equal(repeated.duplicate,true);
+ const recentLaunches=(await state()).events;
+ assert.equal(recentLaunches.filter(e=>e.url===launch.url).length,1);
+ assert.equal(recentLaunches[0].id,firstLaunch.id);
+ assert.ok(recentLaunches[0].at>firstLaunch.at);
  const ui=vm.createContext({URL});
  vm.runInContext(load('history-view.js'),ui);
  const view=vm.runInContext('HistoryView',ui);

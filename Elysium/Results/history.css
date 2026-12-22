@@ -78,3 +78,8 @@ body[data-texture37]:not([data-texture37="dark-aero"]) .ehRouletteLaunch{border-
 #elyHistoryEntry::before,#elyHistoryEntry::after{content:none!important;display:none!important}
 
 .ehControls[hidden]{display:none!important}
+/* One cross-tab continuation on the existing home shelf, not another row. */
+.ehQuick.ehUniversal{flex-wrap:nowrap;justify-content:center;max-width:100%;box-sizing:border-box}
+.ehQuick.ehUniversal .ehResumeCard{flex:0 1 auto;min-width:0;width:min(52vw,440px);max-width:100%;min-height:44px}
+.ehQuick.ehUniversal strong{flex:0 0 auto}
+@media(max-width:650px){.ehQuick.ehUniversal{justify-content:center;overflow:visible}.ehQuick.ehUniversal .ehResumeCard{flex:1 1 0;width:auto;max-width:none}.ehQuick.ehUniversal strong{max-width:26vw;white-space:normal}}

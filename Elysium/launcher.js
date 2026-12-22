@@ -443,6 +443,7 @@ function setTheme(){
  }
  document.body.dataset.theme=theme;
 }
+document.addEventListener("elysium:set-theme",e=>{if(modes.some(x=>x[0]===e.detail)){profile.settings.theme=e.detail;store();setTheme()}});
 function setScope(){const b=$('#scope'),on=pref('library');b.setAttribute('aria-label','Search scope: '+(on?'Our services':'Open web'));b.title=b.getAttribute('aria-label');b.setAttribute('aria-pressed',String(on));icon(b,on?'services':'web')}
 $('#scope').onclick=()=>{profile.settings.library=!pref('library');store();setScope()};
 $('#search').onsubmit=e=>{

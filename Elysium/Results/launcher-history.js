@@ -12,16 +12,32 @@
  const mount=()=>{const before=document.querySelector('#adminView');if(before)before.after(quick);else foot.before(quick)};
  mount();
  function active(){return document.getElementById('play')?.getAttribute('aria-pressed')==='true'?'play':document.getElementById('admin')?.getAttribute('aria-pressed')==='true'?'admin':'watch'}
+ let continueKey='';
  function cards(){
-  mode=active();entry.hidden=mode==='admin';quick.replaceChildren();quick.hidden=true;if(!state||mode==='admin')return;
-  const result=H.resumeEvents(state.events,mode).slice(0,3);
-  if(!result.length)return;
-  const label=mode==='watch'?(result.some(H.partial)?'Continue watching':'Reopen titles'):'Reopen Play apps';
-  quick.setAttribute('aria-label',label);
-  quick.append(H.el('strong','',label),...result.map(H.resumeLink));
-  quick.hidden=false;
+  mode=active();entry.hidden=mode==='admin';
+  let result=mode!=='admin'&&state?.enabled?H.universalContinue(state.events):null;
+  if(mode!=='admin'){
+   try{const game=JSON.parse(document.body.dataset.elyLastLocalGame||'null');
+    if(game&&typeof game.title==='string'&&game.title.length>0&&game.title.length<=240&&Number.isSafeInteger(game.at)&&/^[a-f0-9]{64}$/.test(game.cap)&&(game.at>Math.max(result?.at||0,result?.progress?.at||0))){
+     result={native:true,title:game.title,cap:game.cap,at:game.at}
+    }
+   }catch{}
+  }
+  const key=result?JSON.stringify(result):'';
+  if(key===continueKey&&quick.hidden===!result)return;
+  continueKey=key;const wasFocused=quick.contains(document.activeElement);
+  quick.replaceChildren();quick.hidden=!result;
+  if(!result){if(wasFocused&&!entry.hidden)entry.focus({preventScroll:true});return}
+  quick.classList.add('ehUniversal');
+  quick.setAttribute('aria-label','Last session');
+  if(result.native){
+   const a=H.el('a','ehLink ehResumeCard');a.href='elysium-helper-'+(document.querySelector('#adminSettings')?'private':'public')+'://game-resume/'+result.cap;
+   a.append(H.el('span','ehResumeTitle',result.title),H.el('span','ehResumeMeta','Reopen local game · saved progress handled by game'));
+   quick.append(H.el('strong','','Continue'),a);
+  }else quick.append(H.el('strong','',H.partial(result)?'Continue':'Last session'),H.resumeLink(result));
+  if(wasFocused)quick.querySelector('a')?.focus({preventScroll:true});
  }
- async function refresh(){const data=await H.request('history:read');if(data?.ok){state=data;cards()}}
+ async function refresh(){const data=await H.request('history:read');state=data?.ok?data:null;cards()}
  const modal=H.el('dialog','ehDialog');modal.id='elyHistoryDialog';modal.setAttribute('aria-label','Elysium History');
  let panel;
  const entry=H.button('History',()=>{
@@ -70,6 +86,7 @@
   });
  }
  watch.addEventListener('click',recordWatch);watch.addEventListener('auxclick',recordWatch);
+ document.addEventListener('elysium:local-game-updated',cards);
  window.addEventListener('focus',()=>{refresh();refreshHome();if(modal.open)panel?.refresh()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();refreshHome();if(modal.open)panel?.refresh()}});
  refresh();refreshHome();

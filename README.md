@@ -224,12 +224,12 @@ private service addresses; do not share it.
 ### Continue watching and playing
 
 The optional Elysium Helper provides exact title links and a unified Resume
-view across supported streaming services, with observed player position where
+view and a single latest-session card across Watch and Play, with observed player position where
 available. YouTube resumes using its supported timestamp link; other services
 manage playback resume themselves. Open-web return links are not counted as
 watched. Play shortcuts reopen the app or client; they do not claim to know
 a game's save position. No additional browser permissions are requested and
-tracking remains device-local and opt-in.
+tracking remains device-local and opt-in. In the local game library, optionally remember the exact last launched installed game. The latest-session card can then reopen it (the game or emulator handles saves). Forget it from Local game library. Native remembering is separate from browser history and disabled until selected.
 
 ### Couch keyboard and phone remote
 
@@ -237,7 +237,7 @@ With a controller connected, the keyboard icon appears in the dock. Use it
 for Watch or Play search, or select a search field with a supported controller.
 In Settings, choose **Phone remote** and **Start phone remote and display QR**.
 Scan on a phone connected to the same trusted home LAN, then return the TV to
-the Elysium tab. The remote can navigate only Elysium, uses a random pairing
+the Elysium tab. The remote navigates Elysium and manages its local queue. It can optionally control system audio only when explicitly enabled while pairing. It uses a random pairing
 token expiring in ten minutes, and is off by default. It opens no firewall
 or public port forwarding. Guest-network isolation or an OS firewall can
 prevent pairing; no security setting is changed automatically. Stop the
@@ -283,9 +283,28 @@ remain respected; no new background animation loop is introduced.
 
 **Settings → Repair Center** checks launcher and extension files, bundled
 helper version, the last update state, and the current Play Setup session.
-The repair option restores only missing, allowed extension files from a
-hash-verified matching release or restores the known missing stylesheet.
+The one-click Repair missing files option restores only missing, allowed launcher and helper files from a hash-verified matching stable or numbered test build, or restores the known missing stylesheet.
 It does not alter existing customizations or approve browser permissions.
+
+### Activity scenes and system audio
+
+In **Settings → Activity scenes**, enable Movie Night, Game Night or Work Mode,
+choose a theme, texture, layout and optional existing app, then save. Enabled
+scene shortcuts appear in Couch Quick; run one to apply its choices. Work
+Mode requires the optional Work tab. No scene is run automatically.
+
+Optionally configure a separate local-only [Home Assistant lighting webhook](https://www.home-assistant.io/triggers/webhook/)
+for each scene in Configure lighting. Use a private LAN IPv4 address, a unique
+secret webhook ID, POST, and lighting-only actions. The native helper keeps
+the webhook URL out of browser storage. A scoped local recovery link triggers
+the configured lighting automation only when you run the scene. Allow the
+Helper link in Brave if prompted; Test lighting confirms request acceptance,
+not the physical lamp state. This does not directly pair Echo or Hue devices.
+
+**Couch Controls** displays active system volume and playback output. Linux
+uses PulseAudio/PipeWire and supports selecting the default sink where
+available. Windows uses Core Audio volume/mute; choose output in native Sound
+Settings. Optional phone audio requires a fresh pairing with audio enabled.
 
 ### Optional TV appliance mode and local gaming
 
@@ -299,8 +318,7 @@ Windows sessions; otherwise the command opens it again. Disable the startup
 entry from the same page.
 
 In **Play → Local game library**, request a one-time local scan for installed
-Steam titles and optionally ROMs already stored in one local folder. Supported
-ROM entries launch only with the corresponding installed RetroArch core.
+Steam titles and optionally ROMs already stored in one explicit local folder. Enable subfolders to detect supported console folders up to eight levels. Filename/system detection selects a matching installed RetroArch core or supported Dolphin, PCSX2 or PPSSPP client; ambiguous disc images and archives are skipped. Optional cover art uses a neighboring same-name PNG or exact filename and system lookup on the Libretro public thumbnail server (no game files sent).
 Flashpoint appears as a linked library launcher, not a list of games that have
 never been downloaded. The scan does not traverse your home directory or
 contact your Steam account.

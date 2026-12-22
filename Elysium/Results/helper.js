@@ -77,7 +77,12 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
    const state=await read();if(!state.enabled||(source==='youtube'&&!state.youtube)||(Object.hasOwn(HistoryCore.streams,source)&&!state[source]))return {ok:false,paused:true};
    const previous=state.events.find(e=>e.kind===event.kind&&e.url===event.url&&e.evidence===event.evidence&&(event.evidence!=='played'||(e.title===event.title&&e.source===event.source)));
    if(previous&&event.at-previous.at<(event.evidence==='played'?60*60*1000:15000)){
-    if(event.progress&&(!previous.progress||event.at-previous.progress.at>=15000)){previous.progress=event.progress;await write(state)}
+    if(event.evidence==='opened'){
+     // Repeated opening inside the debounce window is still the latest session.
+     // Move the same entry to front without manufacturing a second count.
+     previous.at=event.at;
+     state.events=[previous,...state.events.filter(e=>e.id!==previous.id)];await write(state);
+    }else if(event.progress&&(!previous.progress||event.at-previous.progress.at>=15000)){previous.progress=event.progress;await write(state)}
     return {ok:true,duplicate:true,eventId:previous.id};
    }
    const id=crypto.randomUUID();state.events.unshift({...event,id});state.events=state.events.slice(0,LIMIT);await write(state);return {ok:true,eventId:id};

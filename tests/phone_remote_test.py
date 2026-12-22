@@ -47,6 +47,25 @@ class Remote(TestCase):
             finally:session.stop()
             state=(Path(t)/"phone-remote-state.js").read_text()
             self.assertIn('"active": false',state)
+    def test_audio_requires_explicit_pairing_permission(self):
+        state={"level":40,"muted":False,"default":"1","devices":[{"id":"1","name":"TV"}],"switchable":True,"settings":False}
+        with tempfile.TemporaryDirectory() as t,patch.object(d,"remote_lan_address",return_value="127.0.0.1"),patch.object(d,"audio_snapshot",return_value=state),patch.object(d,"audio_action",return_value="System volume: 45%.") as action:
+            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            for enabled in (False,True):
+                session=d.PhoneRemote(Path(t),audio=enabled)
+                try:
+                    page=opener.open(session.url,timeout=3).read().decode()
+                    self.assertEqual("Refresh audio" in page,enabled)
+                    request=urllib.request.Request(session.url+"/command",data=b"action=audio-up",headers={"Origin":"http://"+session.host})
+                    if not enabled:
+                        with self.assertRaises(urllib.error.HTTPError) as err:opener.open(request,timeout=3)
+                        self.assertEqual(err.exception.code,400)
+                        action.assert_not_called()
+                    else:
+                        with opener.open(request,timeout=3) as r:self.assertIn("System volume: 45%",r.read().decode())
+                        action.assert_called_once_with("up","")
+                        self.assertFalse(session.commands)
+                finally:session.stop()
     def test_companion_queue_persistence_and_validation(self):
         from urllib.parse import urlencode
         with tempfile.TemporaryDirectory() as t,patch.object(d,"remote_lan_address",return_value="127.0.0.1"):
