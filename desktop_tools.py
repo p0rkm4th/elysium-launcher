@@ -344,8 +344,8 @@ def welcome_form(nonce, values=None, found=None, notes=(), results=False):
     out+='</fieldset><fieldset><legend>3. Add-ons <span>optional</span></legend>'
     out+=f'<label><input type="checkbox" name="play"{check("play")}> Install and link the supported Play clients</label>'
     out+='<p>Uses WinGet or Flathub for supported game clients and installs Flashpoint Infinity. Console pairing remains separate.</p>'
-    out+=f'<label><input type="checkbox" name="helper"{check("helper")}> Prepare Elysium Helper and open Brave Extensions</label>'
-    out+='<p>Recommended for watch history and TV-sized search. The installer verifies the extension, opens Brave Extensions and shows the exact folder. You approve Load unpacked and file access; history is still opt-in.</p>'
+    out+=f'<label><input type="checkbox" name="helper"{check("helper")}> Prepare Elysium Helper and open setup instructions</label>'
+    out+='<p>Recommended for watch history and TV-sized search. The installer verifies the extension and shows the exact browser address and folder. You approve Load unpacked and file access; history is still opt-in.</p>'
     shortcut_caption="Create an Elysium desktop shortcut" if os.name=="nt" else "Create the elysium terminal command"
     out+=f'<label><input type="checkbox" name="shortcut"{check("shortcut")}> {shortcut_caption}</label>'
     out+='<p>Opens Brave and starts the local helper automatically. Existing unrelated launchers are not overwritten.</p>'
@@ -400,6 +400,8 @@ def seed_profile(root, app, values, found=(), wallpaper=False):
 
 
 def open_in_brave(target):
+    if target.startswith(("brave://","chrome://")):
+        raise ValueError("Brave blocks external opening of protected browser pages. Enter the address in Brave.")
     command=find_brave()
     if not command: raise ValueError("Brave is not installed.")
     flags={"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}

@@ -638,7 +638,7 @@ def serve(root, channel):
                         main+=(f'<h2>Elysium Helper</h2><p>Open Brave Extensions, turn on Developer mode, then select '
                                f'<strong>Load unpacked</strong> and choose <code>{folder}</code>. '
                                'In the extension details, enable <strong>Allow access to file URLs</strong>.</p>')
-                        main+='<p><a href="/extensions">Verify or repair Helper files</a></p>'+form("welcome-extension","Open Brave Extensions")
+                        main+='<p><a href="/extensions">Open Helper setup instructions</a> · In Brave, enter <code>brave://extensions/</code> in the address bar.</p>'
                     if play_lines or (play_job is not None and play_job.is_alive()):
                         main+='<p><a href="/play">View Play software setup progress</a></p>'
             if wallpaper:
@@ -709,9 +709,14 @@ def serve(root, channel):
                             main+=form("extension-repair","Restore missing stylesheet")
                     else:
                         main+='<p>All manifest-referenced files are present.</p>'
-                    main+=form("extensions-open","Open Brave Extensions")
                 except (OSError,ValueError,TypeError,KeyError) as err:
-                    main='<p>Extension check: '+html.escape(str(err))+'</p>'+form("extensions-open","Open Brave Extensions")
+                    main='<p>Extension check: '+html.escape(str(err))+'</p>'
+                main+=('<h2>Open Brave Extensions</h2><p>Brave blocks external applications from opening protected browser settings directly. '
+                       'Copy the address below, press <strong>Ctrl+L</strong>, paste and press Enter. '
+                       'Alternatively use Brave’s menu → Extensions. In fullscreen, press F11 first.</p>'
+                       '<label for="extensionAddress">Brave Extensions address</label><input id="extensionAddress" readonly value="brave://extensions/">'
+                       '<button type="button" id="copyExtensionAddress">Copy Brave Extensions address</button>'
+                       '<p id="copyExtensionStatus" role="status"></p>')
             if appliance:
                 undo=""
                 main='<p>Optional TV appliance mode opens Elysium in a new fullscreen Brave window at login. It uses your existing browser profile and never locks you into kiosk mode. F11 leaves fullscreen.</p>'
@@ -783,7 +788,7 @@ def serve(root, channel):
             except (ValueError,OSError):display_version="Version unavailable"
             visual=desktop_tools.dashboard_look_css(chosen_dashboard_look) if htpc or remote_play else ""
             extension_js=(f'<script nonce="{nonce}">'+"""
-            (()=>{const b=document.getElementById('copyHelperFolder'),p=document.getElementById('helperFolder'),s=document.getElementById('copyHelperStatus');if(!b||!p||!s)return;b.onclick=async()=>{try{await navigator.clipboard.writeText(p.value);s.textContent='Folder copied. Paste it in the Load unpacked dialog.'}catch{p.focus();p.select();s.textContent='Folder selected. Press Ctrl+C, then paste it in the Load unpacked dialog.'}}})()
+            (()=>{function bind(button,input,status,ok,fail){const b=document.getElementById(button),p=document.getElementById(input),s=document.getElementById(status);if(!b||!p||!s)return;b.onclick=async()=>{try{await navigator.clipboard.writeText(p.value);s.textContent=ok}catch{p.focus();p.select();s.textContent=fail}}}bind('copyHelperFolder','helperFolder','copyHelperStatus','Folder copied. Paste it in the Load unpacked dialog.','Folder selected. Press Ctrl+C, then paste it in the Load unpacked dialog.');bind('copyExtensionAddress','extensionAddress','copyExtensionStatus','Address copied. Press Ctrl+L, paste, then Enter.','Address selected. Press Ctrl+C, then Ctrl+L, paste, and Enter.')})()
             """+'</script>') if extensions else ''
             body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">{refresh}'
                     f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
@@ -996,8 +1001,7 @@ def serve(root, channel):
                             _,missing=repair_extension_stylesheet(install)
                             msg="Stylesheet restored. "+("Still missing: "+", ".join(missing) if missing else "All manifest assets are present.")
                         else:
-                            desktop_tools.open_in_brave("brave://extensions")
-                            msg="Brave Extensions opened."
+                            msg="Copy the Brave Extensions address and paste it in Brave’s address bar."
                     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as err:
                         msg="Extension setup stopped. "+str(err)
                     self.page(msg,extensions=True)
@@ -1078,8 +1082,8 @@ def serve(root, channel):
                                 if missing:
                                     extension_note=" Helper files missing: "+", ".join(missing)+". Open the extension check below."
                                 else:
-                                    desktop_tools.open_in_brave("brave://extensions")
-                                    extension_note=" Brave Extensions opened; load the folder shown below."
+                                    desktop_tools.open_in_brave(origin+"/extensions")
+                                    extension_note=" Helper setup instructions opened; use the Brave Extensions address shown below."
                             except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as err:
                                 extension_note=" Extension setup needs attention: "+str(err)
                         self.page("Setup saved."+poster_note+shortcut_note+extension_note,welcome=True)
@@ -1089,8 +1093,11 @@ def serve(root, channel):
                     if (install.root/".elysium-welcome.pending").is_file():
                         self.send_error(409);return
                     import desktop_tools
-                    desktop_tools.open_in_brave("brave://extensions" if self.path=="/welcome-extension" else (install.app/"Elysium.html").as_uri())
-                    self.page("Opened Brave.",welcome=True)
+                    if self.path=="/welcome-extension":
+                        self.page("Copy the Brave Extensions address and paste it in Brave’s address bar.",extensions=True)
+                    else:
+                        desktop_tools.open_in_brave((install.app/"Elysium.html").as_uri())
+                        self.page("Opened Brave.",welcome=True)
                 elif self.path == "/desktop-create":
                     import desktop_tools
                     accent=self.accent(form)

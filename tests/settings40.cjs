@@ -24,11 +24,10 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict'),fs=
    assert.ok((await q.locator('#helperFolder').inputValue()).endsWith('Results'));
    await q.getByRole('button',{name:'Copy Helper folder'}).click();
    await q.getByText(/Folder (copied|selected)/).waitFor();
-   await q.getByRole('button',{name:'Open Brave Extensions'}).click();
-   await q.getByText('Brave Extensions opened.',{exact:true}).waitFor();
-   for(let n=0;n<15&&!fs.existsSync(path.join(root,'home/brave-proof'));n++)await new Promise(r=>setTimeout(r,100));
-   assert.equal(fs.readFileSync(path.join(root,'home/brave-proof'),'utf8').trim(),'brave://extensions');
-   fs.unlinkSync(path.join(root,'home/brave-proof'));
+   assert.equal(await q.locator('#extensionAddress').inputValue(),'brave://extensions/');
+   await q.getByRole('button',{name:'Copy Brave Extensions address'}).click();
+   await q.getByText(/Address (copied|selected)/).waitFor();
+   assert.equal(fs.existsSync(path.join(root,'home/brave-proof')),false,'never launch restricted internal URL');
    assert.deepEqual(errors,[]);
    console.log(edition,viewport.width,'settings and native extension setup OK');await q.close();await p.close();
   }

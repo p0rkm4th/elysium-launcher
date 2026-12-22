@@ -63,7 +63,7 @@ A fresh install opens **Welcome to Elysium** in Brave. Choose **Quick start (rec
 leave Work hidden or enable it, and add up to three shortcuts. The optional
 Play step installs and links supported clients for you. The optional Helper
 step is selected by default: the installer checks the included extension,
-opens Brave Extensions and shows the exact folder to load. Brave requires
+opens the Helper setup guide with a copyable Brave Extensions address and the exact folder to load. Brave requires
 you to approve Load unpacked and enable file access; tracking stays opt-in.
 Skip either add-on and set it up later. No LAN probing or account credentials are needed.
 
@@ -83,7 +83,7 @@ See [Brave's Linux installation guidance](https://brave.com/linux/) if you
 prefer a native package over Flatpak.
 
 ## Companion extension (optional)
-1. Choose **Settings → Browser extensions** (Personal: **System**), then **Open Brave Extensions**. The local setup page checks the manifest files and can restore the missing legacy stylesheet. Alternatively, type `brave://extensions` or `chrome://extensions` into your browser.
+1. Choose **Settings → Browser extensions** (Personal: **System**), then **Copy Brave Extensions address**. Press Ctrl+L, paste, and Enter (leave fullscreen with F11 if needed). The local setup page checks the manifest files and can restore the missing legacy stylesheet. Brave blocks direct opening of its protected extension manager by external programs. Once Helper is installed, its toolbar popup also offers **Manage Elysium Helper** to directly open its extension details using the browser’s own API.
 2. Enable Developer mode, select **Load unpacked**, and select the **installed**
    `Elysium/Results` folder. In extension Details, **Allow access to file URLs**.
 3. Refresh Elysium. Open the extension toolbar icon, enable History, open

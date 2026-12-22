@@ -94,5 +94,19 @@ async function youtube(send,url,{seconds=125}={}){
  const shelf=view.resumeEvents([opened,{...opened,url:n},first],'watch');
  assert.equal(shelf.length,2);assert.equal(shelf[0].evidence,'played');assert.match(view.detail(shelf[1]),/playback not observed/);
  assert.equal(view.resumeEvents([{...opened,url:'https://example.com/'}],'watch').length,0);
+ // Installed Helper management uses a browser-owned tabs action, not a native CLI URI.
+ let manageButton, openedSettings;
+ const manageUI=vm.createContext({
+  document:{querySelector:()=>({after:b=>{manageButton=b}}),createElement:()=>({style:{},addEventListener:(name,listener)=>{manageButton={...manageButton,listener};}})},
+  HistoryView:{mount:()=>({refresh(){}})},
+  chrome:{runtime:{id:'fixture-extension'},tabs:{create:async o=>{openedSettings=o.url}}},
+  encodeURIComponent
+ });
+ // Preserve the element and its listener through the after() insertion.
+ manageUI.document.createElement=()=>{const b={style:{}};b.addEventListener=(n,fn)=>{b.listener=fn};return b};
+ vm.runInContext(load('history-page.js'),manageUI);
+ assert.equal(manageButton.textContent,'Manage Elysium Helper');
+ await manageButton.listener();
+ assert.equal(openedSettings,'chrome://extensions/?id=fixture-extension');
  console.log('PASS: real worker + playback.js fixtures: threshold, quiet playback, pause/visibility, no title, URL binding, manual fallback, observed checkpoints, exact resume URLs, Flashpoint and opt-in enforcement');
 })().catch(e=>{console.error(e);process.exitCode=1});
