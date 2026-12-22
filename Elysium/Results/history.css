@@ -83,3 +83,29 @@ body[data-texture37]:not([data-texture37="dark-aero"]) .ehRouletteLaunch{border-
 .ehQuick.ehUniversal .ehResumeCard{flex:0 1 auto;min-width:0;width:min(52vw,440px);max-width:100%;min-height:44px}
 .ehQuick.ehUniversal strong{flex:0 0 auto}
 @media(max-width:650px){.ehQuick.ehUniversal{justify-content:center;overflow:visible}.ehQuick.ehUniversal .ehResumeCard{flex:1 1 0;width:auto;max-width:none}.ehQuick.ehUniversal strong{max-width:26vw;white-space:normal}}
+
+/* The latest-session strip is one quiet, center-aligned glass card. The
+   category is within the card, not a separate label fighting for space. */
+body main>.ehQuick.ehUniversal{padding:0 4px!important;gap:0!important;width:min(100%,720px);max-width:100%;justify-self:center;align-self:center;overflow:visible}
+body main>.ehQuick.ehUniversal .ehHomeResume{
+ display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) auto;
+ align-items:center;gap:0 clamp(8px,.85vw,20px);width:min(100%,clamp(300px,38vw,680px));max-width:100%!important;
+ min-width:0;min-height:35px;box-sizing:border-box;padding:clamp(4px,.55dvmin,12px) clamp(8px,1vw,20px)!important;
+ border-radius:clamp(9px,1.2dvmin,19px);border:1px solid var(--aeroEdge,#8cc4e565);
+ background:linear-gradient(155deg,#ffffff1b,transparent 45%),linear-gradient(180deg,#ffffff08,transparent 49%,#050b1538),color-mix(in srgb,var(--base,#142239) 54%,transparent);
+ box-shadow:inset 0 1px #e9f6ff30,0 3px 9px #0003;white-space:normal;text-decoration:none!important;
+ font:600 clamp(13px,1.9dvmin,30px)/1.05 system-ui;color:var(--aeroInk,#edf4ff);
+}
+.ehHomeResume .ehSessionIcon{grid-column:1;grid-row:1;display:grid;place-items:center;width:clamp(25px,3.7dvmin,66px);height:clamp(25px,3.7dvmin,66px);border-radius:25%;background:#ffffff10;color:var(--ice,#ace3ed);border:1px solid var(--aeroEdge,#a0c9e444)}
+.ehHomeResume .ehSessionGlyph{width:58%;height:58%;pointer-events:none}
+.ehHomeResume .ehSessionCopy{grid-column:2;grid-row:1;display:grid;gap:clamp(1px,.2dvmin,4px);min-width:0;text-align:left}
+.ehHomeResume .ehSessionKicker{font:600 clamp(9px,1.25dvmin,20px)/1.05 system-ui;letter-spacing:.035em;color:var(--aeroMuted,#b9cce0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ehHomeResume .ehResumeName{font:650 clamp(12px,1.85dvmin,31px)/1.12 system-ui;max-width:100%;text-align:left}
+.ehHomeResume .ehSessionAction{grid-column:3;grid-row:1;font:650 clamp(10px,1.3dvmin,21px)/1 system-ui;color:var(--ice,#b4e8ff);white-space:nowrap}
+.ehHomeResume .ehResumeMeter{grid-column:2/4;grid-row:2;height:clamp(2px,.3dvmin,5px);margin-top:3px}
+body[data-texture37]:not([data-texture37="dark-aero"]) main>.ehQuick.ehUniversal .ehHomeResume{background:var(--s37-face,var(--aeroControl));border-color:var(--s37-edge,var(--aeroEdge));border-radius:var(--s37-radius,10px);box-shadow:var(--s37-inset,none)}
+@media(max-width:650px){body main>.ehQuick.ehUniversal .ehHomeResume{width:min(100%,440px);max-width:100%!important;flex:0 1 auto}.ehHomeResume .ehSessionAction{display:none}.ehHomeResume{grid-template-columns:auto minmax(0,1fr)!important}.ehHomeResume .ehResumeMeter{grid-column:2}}
+/* Detail history can wrap titles; only the home strip is intentionally clipped. */
+.ehList .ehResumeCard{background:linear-gradient(155deg,#ffffff0f,transparent 54%),color-mix(in srgb,var(--base,#142238) 70%,transparent);border-color:var(--aeroEdge,#617d98);gap:5px;padding:clamp(8px,.8vw,17px)}
+.ehList .ehResumeName,.ehList .ehResumeMeta{white-space:normal;overflow-wrap:anywhere}
+body[data-texture37]:not([data-texture37="dark-aero"]) .ehList .ehResumeCard{background:var(--s37-face,var(--aeroControl));border-radius:var(--s37-radius,12px);border-color:var(--s37-edge,var(--aeroEdge))}

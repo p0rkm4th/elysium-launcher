@@ -6,7 +6,7 @@ try{
   await p.goto(pathToFileURL(path.resolve('Elysium/Elysium.html')).href);
   assert.equal(await p.locator('#tiles .tileGlyph36').count(),11);
   await p.locator('#play').click();
-  assert.equal(await p.locator('#games .tileGlyph36').count(),9);
+  assert.equal(await p.locator('#games .tileGlyph36').count(),10);
   assert.equal(await p.locator('#games img[alt=""]').count(),1);
   await p.locator('#theme').click();
   assert.equal(await p.locator('#palettes button').count(),18);

@@ -30,11 +30,22 @@
   if(!result){if(wasFocused&&!entry.hidden)entry.focus({preventScroll:true});return}
   quick.classList.add('ehUniversal');
   quick.setAttribute('aria-label','Last session');
+  let a;
   if(result.native){
-   const a=H.el('a','ehLink ehResumeCard');a.href='elysium-helper-'+(document.querySelector('#adminSettings')?'private':'public')+'://game-resume/'+result.cap;
-   a.append(H.el('span','ehResumeTitle',result.title),H.el('span','ehResumeMeta','Reopen local game · saved progress handled by game'));
-   quick.append(H.el('strong','','Continue'),a);
-  }else quick.append(H.el('strong','',H.partial(result)?'Continue':'Last session'),H.resumeLink(result));
+   a=H.el('a','ehLink ehResumeCard');a.href='elysium-helper-'+(document.querySelector('#adminSettings')?'private':'public')+'://game-resume/'+result.cap;
+   a.setAttribute('aria-label',result.title+' · Reopen local game · saved progress handled by game');
+  }else a=H.resumeLink(result);
+  const play=result.native||result.kind==='play',progress=a.querySelector('progress');
+  const glyph=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(glyph.namespaceURI,'path');
+  glyph.setAttribute('aria-hidden','true');glyph.setAttribute('viewBox','0 0 24 24');glyph.classList.add('ehSessionGlyph');
+  path.setAttribute('d',play?'M7 8h10c3 0 5 3 5 7 0 2-2 3-4 1l-2-2H8l-2 2c-2 2-4 1-4-1 0-4 2-7 5-7zm0 1v4m-2-2h4m7 0h.01m3 1h.01':'M8 5v14l12-7z');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','round');glyph.append(path);
+  const icon=H.el('span','ehSessionIcon');icon.append(glyph);
+  const copy=H.el('span','ehSessionCopy'),label=H.el('span','ehSessionKicker',(play?'Play':'Watch')+' · '+(result.native?'Local game':result.service||'Last session'));
+  copy.append(label,H.el('span','ehResumeName',result.title));
+  const action=H.el('span','ehSessionAction',H.partial(result)?'Continue':'Reopen');
+  a.classList.add('ehHomeResume');a.dataset.sessionKind=play?'play':'watch';a.replaceChildren(icon,copy,action);
+  if(progress)a.append(progress);
+  quick.append(a);
   if(wasFocused)quick.querySelector('a')?.focus({preventScroll:true});
  }
  async function refresh(){const data=await H.request('history:read');state=data?.ok?data:null;cards()}

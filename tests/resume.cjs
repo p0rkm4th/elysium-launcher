@@ -26,11 +26,15 @@ const events=[
    const shelf=p.locator('.ehQuick');p.setDefaultTimeout(8000);
    await shelf.getByRole('link',{name:/Flashpoint Infinity.*Reopen app/}).waitFor();
    assert.equal(await shelf.getAttribute('aria-label'),'Last session');
+   assert.equal(await shelf.locator('.ehHomeResume[data-session-kind=play]').count(),1);
+   assert.equal(await shelf.locator('.ehSessionGlyph').count(),1);
+   assert.equal(await shelf.locator('strong').count(),0);
    assert.equal(await shelf.locator('a.ehResumeCard').count(),1);
    assert.equal(await shelf.locator('progress').count(),0);
    assert.equal(await shelf.getByRole('link',{name:/Flashpoint Infinity/}).getAttribute('href'),'elysium-flashpoint://play');
    await p.evaluate(()=>{window.resumeRows.find(e=>e.id==='b').progress.at=1500;window.dispatchEvent(new Event('focus'))});
    await shelf.getByRole('link',{name:/Clip episode/}).waitFor();
+   assert.equal(await shelf.locator('.ehHomeResume[data-session-kind=watch]').count(),1);
    assert.equal(await shelf.locator('a.ehResumeCard').count(),1);
    assert.equal(await shelf.locator('progress').count(),1);
    assert.equal(await shelf.getByRole('link',{name:/Clip episode/}).getAttribute('href'),'https://www.youtube.com/watch?v=1a2b3c4d5e6&t=99');
@@ -54,6 +58,7 @@ const events=[
    assert.equal(await shelf.locator('progress').count(),0);
    await p.evaluate(()=>document.dispatchEvent(new Event('elysium:flashpoint-launch')));
    assert.ok(await p.evaluate(()=>window.resumeMessages.some(m=>m.type==='history:record'&&m.url==='elysium-flashpoint://play')));
+   const cardRect=await shelf.locator('.ehHomeResume').boundingBox();assert.ok(cardRect.x>=0&&cardRect.x+cardRect.width<=viewport.width+2);
    const rect=await shelf.evaluate(e=>e.getBoundingClientRect());
    assert.ok(rect.left>=-2&&rect.right<=viewport.width+2,'resume shelf fits viewport');
    await p.locator('#elyHistoryEntry').click();

@@ -2268,7 +2268,9 @@ if(document.body)attachTVControlsNext();
   }
   if(personal)new MutationObserver(place).observe(settingsDialog,{childList:true,subtree:true});place();
  }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialize,{once:true});else initialize();
+ // Public scripts are deferred: launcher.js must apply the saved theme before
+ // the workshop decides whether its imported palette belongs to that theme.
+ if(document.readyState==='loading'||(!personal&&!window.ElysiumThemeCatalog&&document.readyState!=='complete'))document.addEventListener('DOMContentLoaded',initialize,{once:true});else initialize();
 })();
 // Native on-demand dashboards. No background samples, probes or launches.
 (()=>{
@@ -2782,4 +2784,74 @@ if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEven
  probe.onload=publish;probe.onerror=()=>{window.ElysiumLastLocalGame=null;publish()};document.head.append(probe)
  }window.addEventListener('focus',read);document.addEventListener('visibilitychange',read);
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',read,{once:true});else read();
+})();
+
+// One clear glass face, independent of the source artwork. Legacy opaque
+// baked-in badges are replaced by simple scalable, transparent brand marks
+// only for known built-ins; custom artwork and existing transparent logos stay.
+(()=>{
+ const ns='http://www.w3.org/2000/svg';
+ const text=(label,x=60,y=60,size=24,color='#f4f9ff',weight=700)=>'<text x="'+x+'" y="'+y+'" text-anchor="middle" font-family="system-ui,sans-serif" font-size="'+size+'" font-weight="'+weight+'" fill="'+color+'">'+label+'</text>';
+ const marks={
+  netflix:'<path d="M39 20h11v60H39zm31 0h11v60H70z" fill="#b50816"/><path d="M39 20h12l30 60H69z" fill="#f12640"/>',
+  youtube:'<rect x="24" y="28" width="72" height="45" rx="13" fill="#f31d38"/><path d="m54 39 19 12-19 12Z" fill="#fff"/>',
+  prime:text('prime',60,43,31)+text('video',60,68,24)+'<path d="M34 76q25 13 51-3m-10 0 10-1-3 8" fill="none" stroke="#9ee8ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+  hulu:text('hulu',60,61,36,'#2aef9a',750),
+  disney:'<path d="M21 40Q58 5 98 38" fill="none" stroke="#a0e7ff" stroke-width="3" stroke-linecap="round"/>'+text('Disney+',60,64,26,'#fff',720),
+  max:text('HBO',60,45,28,'#f2f2fa',800)+text('max',60,72,32,'#dde2ff',800),
+  appletv:'<path d="M33 36q-11-6-19 3-9 11 2 27 5 9 11 7 5-3 11 0 6 3 13-12-12-7-5-18-5-8-13-7zm1-3q-3-10 9-15 1 10-9 15" fill="#e8f4ff"/>'+text('tv',77,66,39,'#f6f8ff',660),
+  applemusic:'<path d="M48 29v39q-6-4-14 0-10 6-4 13 6 7 18 0 6-4 6-11V45l30-8v20q-6-4-14 0-10 6-4 13 6 7 18 0 6-4 6-11V20Z" fill="#fa759b"/>',
+  pandora:'<path d="M43 20h22q25 0 25 22T65 65H56v15H43Zm13 12v20h9q12 0 12-10T65 32Z" fill="#68a9ff"/>',
+  xbox:'<circle cx="60" cy="50" r="31" fill="none" stroke="#80e98a" stroke-width="4"/><path d="M37 28c14 8 33 27 46 44M83 28C69 36 50 55 37 72" fill="none" stroke="#80e98a" stroke-width="8" stroke-linecap="round"/>',
+  ps5:'<path d="M50 22v54M50 22l17 6q17 7 5 21l-11-5V33M45 61l-19 7q-10 5 4 9l21 5m13-21 20-7q15 1 7 8L62 76" fill="none" stroke="#c9e6ff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>',
+  steam:'<circle cx="83" cy="33" r="13" fill="none" stroke="#e2f6ff" stroke-width="7"/><circle cx="46" cy="66" r="9" fill="none" stroke="#e2f6ff" stroke-width="5"/><path d="m56 64 17-20M14 50l25 12" stroke="#e2f6ff" fill="none" stroke-width="8" stroke-linecap="round"/>',
+  moon:'<path d="M80 19a34 34 0 1 0 21 56A30 30 0 0 1 80 19Z" fill="#cfdbff"/><path d="M102 24v17m-8-8h16" stroke="#aee7ff" stroke-width="3" stroke-linecap="round"/>',
+  retro:'<path d="M36 32h48q16 0 20 17l4 17q2 12-11 10l-14-11H37L23 76q-13 2-11-10l4-17q4-17 20-17Z" stroke="#dfd8ff" stroke-width="4" fill="none" stroke-linejoin="round"/><path d="M38 43v15m-7-7h14" stroke="#dfd8ff" stroke-width="4" stroke-linecap="round"/><circle cx="80" cy="46" r="3.5" fill="#f1c3ff"/><circle cx="90" cy="55" r="3.5" fill="#a5d9ff"/>',
+  flashpoint:'<path d="M65 15 31 57h24l-7 29 42-49H66z" fill="#ff8467" stroke="#ffc2a5" stroke-width="2" stroke-linejoin="round"/>',
+  joto:'<circle cx="40" cy="37" r="9" fill="#e6b9ff"/><circle cx="80" cy="37" r="9" fill="#9eeaff"/><path d="M24 71q0-24 16-24t16 24M64 71q0-24 16-24t16 24" stroke="#f6eaff" fill="none" stroke-width="6" stroke-linecap="round"/>'+text('JoTo',60,90,16),
+ };
+ const style=document.createElement('style');style.id='elyClearBrandArtNext';style.textContent=`
+ /* The face is a translucent tint with a clear center, not another opaque
+    badge. Keep border/focus geometry and custom texture choices intact. */
+ body:is(:not([data-texture37]),[data-texture37="dark-aero"]) main :is(#tiles,#games) a>[data-ely-clear-face],
+ body:is(:not([data-texture37]),[data-texture37="dark-aero"]) main :is(#tiles,#games) a>.symbol,
+ body:is(:not([data-texture37]),[data-texture37="dark-aero"]) main :is(#tiles,#games,#adminTiles) a.tile26>span:first-child,
+ body:is(:not([data-texture37]),[data-texture37="dark-aero"]) #adminTiles .adminGlyph{
+  background:linear-gradient(150deg,#ffffff25,transparent 42%),linear-gradient(180deg,#ffffff0b 0 45%,transparent 48%,#03102045),color-mix(in srgb,var(--tile,var(--bg,var(--appGlass,var(--tile17,#365c70)))) 23%,#09152232)!important;
+  box-shadow:inset 0 1px #e7f5ff65,inset 0 0 0 1px #b2d4ee35,0 4px 11px #0005!important;
+  backdrop-filter:none!important;
+ }
+ body:is(:not([data-texture37]),[data-texture37="dark-aero"]) #adminTiles .tilePlate17{fill:transparent!important;stroke:none!important}
+ #tiles [data-ely-clear-face],#games [data-ely-clear-face]{display:grid!important;place-items:center!important;overflow:hidden}
+ #tiles svg[data-ely-clear-brand],#games svg[data-ely-clear-brand]{width:82%!important;height:82%!important;max-width:100%;max-height:100%;display:block;pointer-events:none;filter:none!important;background:none!important;border:0!important;box-shadow:none!important}
+ #games .symbol>img:not([data-ely-clear-brand]){max-width:76%;max-height:76%;object-fit:contain;background:transparent!important}
+ `;document.head.append(style);
+ const fromURL=a=>{
+  try{
+   const u=new URL(a.href),h=u.hostname.replace(/^www\./,'');
+   if(u.protocol==='elysium:')return ({ps5:'ps5',steam:'steam',moon:'moon',retro:'retro'})[u.hostname]||null;
+   if(u.protocol==='elysium-flashpoint:')return 'flashpoint';
+   if(!['http:','https:'].includes(u.protocol))return null;
+   return ({'netflix.com':'netflix','youtube.com':'youtube','amazon.com':'prime','primevideo.com':'prime','hulu.com':'hulu','disneyplus.com':'disney','hbomax.com':'max','max.com':'max','tv.apple.com':'appletv','music.apple.com':'applemusic','pandora.com':'pandora','xbox.com':'xbox','flashpointarchive.org':'flashpoint','joto.games':'joto'})[h]||null;
+  }catch{return null}
+ };
+ function refresh(grid){
+  for(const a of grid.querySelectorAll('a[href]')){
+   if(a.dataset.custom!==undefined||a.dataset.optionalWatch!==undefined||(!document.querySelector('#adminSettings')&&!a.classList.contains('default26')))continue;
+   const id=fromURL(a);if(!id||!marks[id])continue;
+   let face=a.firstElementChild;if(!face)continue;
+   if(face.querySelector('svg[data-ely-clear-brand="'+id+'"]'))continue;
+   if(face.tagName==='IMG'){const b=document.createElement('div');b.className='symbol';face.onerror=null;face.replaceWith(b);face=b}
+   if(face.tagName==='svg'){const b=document.createElement('div');b.className='symbol';face.replaceWith(b);face=b}
+   face.dataset.elyClearFace='';face.setAttribute('aria-hidden','true');
+   const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 120 100');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.dataset.elyClearBrand=id;svg.setAttribute('class','tileGlyph36');svg.innerHTML=marks[id];
+   face.replaceChildren(svg);
+  }
+ }
+ const init=()=>{
+  for(const id of ['tiles','games']){const grid=document.getElementById(id);if(!grid)continue;
+   refresh(grid);new MutationObserver(()=>refresh(grid)).observe(grid,{childList:true,subtree:true});
+  }
+ };
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
