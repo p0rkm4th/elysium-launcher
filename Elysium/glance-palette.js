@@ -370,7 +370,7 @@ if(document.body)attachWallpaperSources37();
 
 // The shared app file travels with every update, including browser-only
 // updates. Rollback restores this file along with the rest of the app.
-const ELYSIUM_BUILD = 39;
+const ELYSIUM_BUILD = 40;
 function attachAbout(){
  const publicSettings=document.querySelector('#settings #settingsContent');
  const privateSettings=document.querySelector('#adminSettings');
@@ -451,3 +451,70 @@ function attachFlashpointLink39(){
 }
 attachFlashpointLink39();
 })();
+
+// Settings-only polish: retain original controls, callbacks and browser storage.
+function attachSettings40(){
+ const publicSettings=document.querySelector('#settings'), personal=document.querySelector('#adminSettings');
+ if(!publicSettings&&!personal)return;
+ const css=document.createElement('style');css.textContent=`
+ :is(#settings,#adminSettings.settings16){box-sizing:border-box;--settings-gap:clamp(8px,1.2vmin,15px);width:min(94vw,960px);max-height:88dvh;padding:clamp(14px,2.3vw,26px);scroll-padding:14px;border-radius:22px}
+ body[data-texture37="dark-aero"] :is(#settings,#adminSettings.settings16),body:not([data-texture37]) :is(#settings,#adminSettings.settings16){background:linear-gradient(155deg,#ffffff27 0%,#ffffff08 32%,transparent 60%),color-mix(in srgb,var(--base,#0d1423) 91%,#060c17);border-color:color-mix(in srgb,var(--ice,#bce8f1) 45%,transparent);box-shadow:inset 0 1px #ffffff4d,0 15px 45px #0006}
+ :is(#settings,#adminSettings.settings16)>header{margin:0 0 var(--settings-gap);padding-bottom:var(--settings-gap);border-bottom:1px solid var(--aeroEdge,#94cde755)}
+ :is(#settings,#adminSettings.settings16)>header h2{font-size:clamp(20px,3vmin,32px);letter-spacing:.015em}
+ :is(#settings,#adminSettings.settings16) :is(button,input:not([type=checkbox],[type=range]),select){min-height:42px;max-width:100%;box-sizing:border-box}
+ :is(#settings,#adminSettings.settings16) :is(button,summary,input,select):focus-visible{outline:2px solid var(--aeroFocus,#b9f1ff)!important;outline-offset:-3px!important}
+ .settingsTools40{min-width:0;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto;align-items:start;gap:var(--settings-gap);padding:clamp(10px,1.5vw,16px);margin-block:var(--settings-gap);border:1px solid var(--aeroEdge,#9ed5ef55);border-radius:13px;background:linear-gradient(150deg,#ffffff12,transparent 58%);text-align:left}
+ .settingsTools40 h3{font-size:clamp(15px,1.7vmin,21px);margin:0;color:var(--aeroInk,#f1f7ff);font-weight:650}
+ .settingsTools40 p{margin:0;font-size:clamp(12px,1.4vmin,16px);line-height:1.45;color:var(--aeroMuted,#cedce8);overflow-wrap:anywhere}
+ .settingsTools40 .toolGrid40{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:var(--settings-gap)}
+ :is(#settings,#adminSettings.settings16) .settingsTools40 button{margin:0!important;padding:9px 12px;font-size:clamp(13px,1.5vmin,17px);min-height:44px;min-width:0;white-space:normal;line-height:1.25;text-align:center}
+ body[data-texture37="dark-aero"] :is(#settings,#adminSettings.settings16) .settingsTools40 button,body:not([data-texture37]) :is(#settings,#adminSettings.settings16) .settingsTools40 button{background:linear-gradient(180deg,#ffffff23 0%,#ffffff0a 46%,#101b2a30 48%,#00000034),color-mix(in srgb,var(--ice,#a6def5) 14%,transparent);border:1px solid var(--aeroEdge,#aee4ff66);box-shadow:inset 0 1px #ffffff4a}
+ :is(#settings,#adminSettings.settings16) :is([data-elysium-about],[data-elysurfaces],.wallSources37){margin:var(--settings-gap) 0;border:1px solid var(--aeroEdge,#aee4ff55);border-radius:12px;padding:10px 13px;min-width:0;box-sizing:border-box}
+ :is(#settings,#adminSettings.settings16) :is([data-elysium-about],[data-elysurfaces],.wallSources37)>summary{min-height:32px;line-height:1.6;cursor:pointer;font-weight:600}
+ #settings #settingsContent{display:grid;gap:var(--settings-gap)}
+ #settings #settingsContent .panel26{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:var(--settings-gap);padding:12px;border:1px solid var(--aeroEdge,#aee4ff44);border-radius:12px;margin:0}
+ #settings #settingsContent .panel26 label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:4px}
+ #settings #settingsContent .panel26 label:has(select){flex-direction:row-reverse;justify-content:flex-end}
+ #settings #settingsContent .panel26 label:has(input[type=number]){flex-direction:row-reverse;justify-content:flex-end}
+ #settings #settingsContent .panel26 input[type=number]{width:5em}
+ #settings #settingsContent :is(form,.actions26){gap:var(--settings-gap);margin:0}
+ #settings #settingsContent .status26:empty{display:none}
+ #adminSettings.settings16 .body16{gap:var(--settings-gap);margin-top:var(--settings-gap)}
+ #adminSettings.settings16 .body16 .settingsTools40{margin:0}
+ #adminSettings.settings16 .settingsTools40 .toolGrid40{grid-template-columns:minmax(0,1fr)}
+ #adminSettings.settings16 .settingsTools40 .toolGrid40 button{max-width:320px;width:100%}
+ #adminSettings.settings16 .field16{text-align:left!important;justify-items:stretch!important}
+ body[data-texture37="dark-aero"] #adminSettings.settings16 :is([data-elysium-about],.detail16,[data-elysurfaces],.wallSources37)>summary{background:transparent!important;box-shadow:none!important}
+ #adminSettings.settings16 .tabs16{gap:6px;padding:5px}
+ #adminSettings.settings16 .tabs16 button{min-width:0;flex:1 1 100px;white-space:normal}
+ #adminSettings.settings16 .fields16{gap:var(--settings-gap)}
+ #adminSettings.settings16 :is(.actions16,.rows16){gap:var(--settings-gap)}
+ @media(max-width:560px){:is(#settings,#adminSettings.settings16){width:94vw;max-height:90dvh}.settingsTools40 .toolGrid40{grid-template-columns:1fr 1fr}#adminSettings.settings16 .tabs16 button{flex-basis:42%}}
+ `;document.head.append(css);
+ const make=(tag,text,cls)=>{const el=document.createElement(tag);if(text)el.textContent=text;if(cls)el.className=cls;return el};
+ function toolsPanel(buttons){
+  const section=make('div','','settingsTools40');section.dataset.settingsTools40='';
+  const title=make('h3','Launcher & browser'),grid=make('div','','toolGrid40');
+  const hint=make('p','Manage updates, game clients and Elysium Helper. Start Elysium from its launcher. If the extension page is unavailable, type brave://extensions in Brave.');
+  const open=make('button','Browser extensions');open.type='button';
+  open.onclick=()=>window.open('http://127.0.0.1:'+(personal?17661:17660)+'/extensions','_blank','noopener,noreferrer');
+  grid.append(...buttons,open);section.append(title,grid,hint);return section;
+ }
+ if(publicSettings){
+  const buttons=['elysiumUpdate','elysiumPlaySetup','elysiumDesktop'].map(id=>document.getElementById(id)).filter(Boolean);
+  const old=buttons[0]?.parentElement;
+  if(old&&old.tagName==='P'){const panel=toolsPanel(buttons);old.replaceWith(panel)}
+ }
+ if(personal){
+  const place=()=>{
+   const b=personal.querySelector('[data-tab16="system"][aria-pressed="true"]')&&personal.querySelector('.body16');
+   if(b&&!b.querySelector('[data-settings-tools40]')){
+    const panel=toolsPanel([]);
+    panel.querySelector('p').textContent='Check and repair the Helper files, then open Brave’s extensions manager. If the local helper is offline, type brave://extensions in Brave.';
+    b.prepend(panel);
+   }
+  };
+  new MutationObserver(place).observe(personal,{childList:true});place();
+ }
+}
+if(document.body)attachSettings40();

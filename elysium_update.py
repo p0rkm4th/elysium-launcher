@@ -102,6 +102,38 @@ def regular(path):
     return path
 
 
+# The legacy personal bundle omitted this manifest-referenced stylesheet.
+# Use the exact public stylesheet; do not replace any existing extension files.
+EXTENSION_START_CSS = b"/* Hide only after the Elysium overlay is ready. Never mask a consent page or challenge. */\nhtml.etv-ready:not(.etv-original) body>:not(#elysium-results-host){visibility:hidden}\n"
+
+def extension_status(install):
+    folder=Install.directory(install.app/"Results")
+    manifest=json.loads(regular(folder/"manifest.json").read_text(encoding="utf-8"))
+    refs=set()
+    for script in manifest.get("content_scripts",[]):
+        refs.update(script.get("js",[]))
+        refs.update(script.get("css",[]))
+    refs.update(x for x in (manifest.get("background",{}).get("service_worker"),manifest.get("action",{}).get("default_popup")) if x)
+    missing=[]
+    for name in sorted(refs):
+        if not isinstance(name,str) or not re.fullmatch(r"[a-zA-Z0-9_.-]+",name) or name in (".",".."):
+            raise ValueError("Unexpected extension asset path.")
+        target=folder/name
+        if not target.exists() and not target.is_symlink():
+            missing.append(name)
+        else:
+            regular(target)
+    return folder,missing
+
+def repair_extension_stylesheet(install):
+    folder,missing=extension_status(install)
+    if "start.css" in missing:
+        # Exclusive creation keeps existing user files intact, even if a second
+        # process restores the stylesheet after our check.
+        with (folder/"start.css").open("xb") as f:
+            f.write(EXTENSION_START_CSS)
+    return extension_status(install)
+
 def atomic(path, contents):
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".elysium-", delete=False) as out:
         tmp = Path(out.name)
@@ -231,7 +263,7 @@ def serve(root, channel):
         def log_message(self, *_):
             pass
 
-        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False, themes=False, flashpoint=False):
+        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False, themes=False, flashpoint=False, extensions=False):
             form = lambda cmd, label: (f'<form method="post" action="/{cmd}"><input type="hidden" name="token" value="{nonce}">'
                                        f'<button type="submit">{label}</button></form>')
             main = form(*action) if action else form("check", "Check GitHub for updates")
@@ -280,7 +312,7 @@ def serve(root, channel):
                         main+=(f'<h2>Elysium Helper</h2><p>Open Brave Extensions, turn on Developer mode, then select '
                                f'<strong>Load unpacked</strong> and choose <code>{folder}</code>. '
                                'In the extension details, enable <strong>Allow access to file URLs</strong>.</p>')
-                        main+=form("welcome-extension","Open Brave Extensions")
+                        main+='<p><a href="/extensions">Verify or repair Helper files</a></p>'+form("welcome-extension","Open Brave Extensions")
                     if play_lines or (play_job is not None and play_job.is_alive()):
                         main+='<p><a href="/play">View Play software setup progress</a></p>'
             if wallpaper:
@@ -300,6 +332,22 @@ def serve(root, channel):
                             '<p>Download the personal collection first. Elysium reads only its theme and WebP files, not any scripts. Existing artwork and settings are retained.</p>')
                 else:
                     main='<p>Public franchise-inspired palettes are built in. Artwork is optional; <a href="https://github.com/p0rkm4th/elysium-launcher/blob/main/THEME-SOURCES.md" target="_blank" rel="noreferrer">browse artwork sources</a> and use Wallpaper source to import a local image.</p>'
+            if extensions:
+                undo=""
+                try:
+                    folder,missing=extension_status(install)
+                    main=(f'<p>Load the Elysium Helper folder: <code>{html.escape(str(folder))}</code></p>'
+                          '<p>In Brave, enable Developer mode, select <strong>Load unpacked</strong>, and choose that folder. '
+                          'Then enable <strong>Allow access to file URLs</strong> in the extension details. If it is already installed, use Reload instead.</p>')
+                    if missing:
+                        main+='<p>Missing extension assets: '+html.escape(", ".join(missing))+'</p>'
+                        if "start.css" in missing:
+                            main+=form("extension-repair","Restore missing stylesheet")
+                    else:
+                        main+='<p>All manifest-referenced files are present.</p>'
+                    main+=form("extensions-open","Open Brave Extensions")
+                except (OSError,ValueError,TypeError,KeyError) as err:
+                    main='<p>Extension check: '+html.escape(str(err))+'</p>'+form("extensions-open","Open Brave Extensions")
             if flashpoint:
                 import play_setup
                 undo = ""
@@ -311,7 +359,7 @@ def serve(root, channel):
                     main=f'<p>Flashpoint is linked at <code>{html.escape(str(linked[0]))}</code>.</p>'+form("flashpoint-launch","Launch Flashpoint")
                 else:
                     main='<p>Find and link Flashpoint from the usual installation folders without downloading it again.</p>'+form("flashpoint-link","Find and link installed Flashpoint")+'<p><a href="/play">Install with Play Setup</a> if not already installed.</p>'
-            heading = "Flashpoint Infinity" if flashpoint else "Franchise themes" if themes else "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
+            heading = "Browser extensions" if extensions else "Flashpoint Infinity" if flashpoint else "Franchise themes" if themes else "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
             label = "Private edition (shared components only)" if channel == "private" else "Public edition"
             body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">{refresh}'
                     f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
@@ -331,7 +379,7 @@ def serve(root, channel):
                     f'<main><h1>{heading}</h1><p>{label} · v{install.version}</p>'
                     f'<p>Install: {html.escape(str(install.root))}</p>'
                     f'<p role="status">{html.escape(message)}</p>{main}{undo}'
-                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
+                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint or extensions) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
             self.send_response(code)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                          ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
@@ -346,11 +394,11 @@ def serve(root, channel):
 
         def do_GET(self):
             u = urlsplit(self.path)
-            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes", "/flashpoint"):
+            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes", "/flashpoint", "/extensions"):
                 self.send_error(404)
                 return
             accent = self.accent(u.query)
-            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper",themes=u.path=="/themes",flashpoint=u.path=="/flashpoint")
+            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper",themes=u.path=="/themes",flashpoint=u.path=="/flashpoint",extensions=u.path=="/extensions")
 
         @staticmethod
         def accent(value):
@@ -377,7 +425,19 @@ def serve(root, channel):
                 self.send_error(403)
                 return
             try:
-                if self.path in ("/flashpoint-link","/flashpoint-launch"):
+                if self.path in ("/extensions-open","/extension-repair"):
+                    import desktop_tools
+                    try:
+                        if self.path=="/extension-repair":
+                            _,missing=repair_extension_stylesheet(install)
+                            msg="Stylesheet restored. "+("Still missing: "+", ".join(missing) if missing else "All manifest assets are present.")
+                        else:
+                            desktop_tools.open_in_brave("brave://extensions")
+                            msg="Brave Extensions opened."
+                    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as err:
+                        msg="Extension setup stopped. "+str(err)
+                    self.page(msg,extensions=True)
+                elif self.path in ("/flashpoint-link","/flashpoint-launch"):
                     import play_setup
                     if play_job is not None and play_job.is_alive():
                         self.page("Wait for Play Setup to finish.",flashpoint=True)
@@ -441,7 +501,18 @@ def serve(root, channel):
                             play_job=Thread(target=play_setup.setup,args=(install,play_lines.append),daemon=True)
                             play_job.start()
                         desktop_tools.open_in_brave((install.app/"Elysium.html").as_uri())
-                        self.page("Setup saved."+poster_note,welcome=True)
+                        extension_note=""
+                        if extension_help:
+                            try:
+                                _, missing=repair_extension_stylesheet(install)
+                                if missing:
+                                    extension_note=" Helper files missing: "+", ".join(missing)+". Open the extension check below."
+                                else:
+                                    desktop_tools.open_in_brave("brave://extensions")
+                                    extension_note=" Brave Extensions opened; load the folder shown below."
+                            except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as err:
+                                extension_note=" Extension setup needs attention: "+str(err)
+                        self.page("Setup saved."+poster_note+extension_note,welcome=True)
                     except (ValueError,OSError,subprocess.SubprocessError) as err:
                         self.page(str(err),welcome=True,values=values)
                 elif self.path in ("/welcome-open","/welcome-extension"):

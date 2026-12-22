@@ -6,15 +6,16 @@ try{
  await p.getByRole('heading',{name:'Welcome to Elysium'}).waitFor();
  await p.getByLabel('Default theme').selectOption('seafoam');
  await p.getByRole('checkbox',{name:'Enable the optional Work tab'}).check();
- await p.getByRole('checkbox',{name:'Show the Elysium Helper extension setup'}).check();
+ await p.getByRole('checkbox',{name:'Prepare Elysium Helper and open Brave Extensions'}).check();
  await p.getByRole('combobox',{name:'Tab',exact:true}).first().selectOption('work');
  await p.getByRole('textbox',{name:'Name',exact:true}).first().fill('Lab Dashboard');
  await p.getByRole('textbox',{name:'Address',exact:true}).first().fill('https://lab.example.test:8443/web?token=not-saved');
  await p.getByRole('button',{name:'Finish setup and open Elysium'}).click();
- await p.getByText('Setup saved.').waitFor();
+ await p.getByText('Setup saved.',{exact:false}).waitFor();
  assert.ok(!fs.existsSync(path.join(dir,'.elysium-welcome.pending')));
  assert.ok(!fs.readFileSync(path.join(dir,'Elysium/setup-profile.js'),'utf8').includes('not-saved'));
  await p.getByRole('heading',{name:'Elysium Helper'}).waitFor();
+ await p.getByText('Brave Extensions opened; load the folder shown below.',{exact:false}).waitFor();
  const main=await ctx.newPage();await main.goto(pathToFileURL(path.join(dir,'Elysium/Elysium.html')).href);
  assert.equal(await main.locator('body').getAttribute('data-theme'),'seafoam');
  await main.locator('#admin').click();

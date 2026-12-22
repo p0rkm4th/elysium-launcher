@@ -306,7 +306,7 @@ WELCOME_THEMES = {
 
 
 def welcome_form(nonce, values=None, found=None, notes=(), results=False):
-    values=values or {}
+    values={"helper":["on"]} if values is None else values
     one=lambda k:values.get(k,[""])[0]
     choose=lambda current,target: " selected" if current==target else ""
     check=lambda n: " checked" if one(n)=="on" else ""
@@ -333,9 +333,9 @@ def welcome_form(nonce, values=None, found=None, notes=(), results=False):
         out+='<p>Selected suggestions enable Work. Node addresses are suggestions, not verified dashboards.</p>'
     out+='</fieldset><fieldset><legend>3. Add-ons <span>optional</span></legend>'
     out+=f'<label><input type="checkbox" name="play"{check("play")}> Install and link the supported Play clients</label>'
-    out+='<p>Uses WinGet or Flathub for local game clients. Console pairing and Flashpoint are separate.</p>'
-    out+=f'<label><input type="checkbox" name="helper"{check("helper")}> Show the Elysium Helper extension setup</label>'
-    out+='<p>Helpful for optional watch history and search features. Brave requires you to load an unpacked extension yourself.</p>'
+    out+='<p>Uses WinGet or Flathub for supported game clients and installs Flashpoint Infinity. Console pairing remains separate.</p>'
+    out+=f'<label><input type="checkbox" name="helper"{check("helper")}> Prepare Elysium Helper and open Brave Extensions</label>'
+    out+='<p>Recommended for watch history and TV-sized search. The installer verifies the extension, opens Brave Extensions and shows the exact folder. You approve Load unpacked and file access; history is still opt-in.</p>'
     if os.name=="nt":
         out+=f'<label><input type="checkbox" name="wallengine"{check("wallengine")}> Use a still from my active Wallpaper Engine wallpaper</label>'
         out+='<p>Optional: needs Wallpaper Engine already open. No scene, script, or video renderer is started by Elysium.</p>'
