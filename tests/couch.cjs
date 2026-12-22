@@ -1,4 +1,4 @@
-const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path'),{pathToFileURL}=require('node:url');
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs'),{pathToFileURL}=require('node:url');
 (async()=>{const tv=await chromium.launch({headless:true,executablePath:process.env.ELYSIUM_TEST_BROWSER,args:['--no-sandbox']});const phone=await chromium.launch({headless:true,executablePath:process.env.ELYSIUM_TEST_BROWSER,args:['--no-sandbox']});
 try{
  for(const [edition,port] of [['public',17660],['private',17661]].filter(x=>(process.env.ELYSIUM_TEST_EDITIONS||'public,private').split(',').includes(x[0]))){
@@ -18,6 +18,7 @@ try{
   await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
   const q=await phone.newPage({viewport:{width:390,height:720}});
   await q.goto(remoteURL);
+  await p.evaluate(()=>{window.remoteTrace=[];document.addEventListener('elysium:remote-action',e=>window.remoteTrace.push({action:e.detail,focus:document.hasFocus(),hidden:document.hidden,idle:!!document.querySelector('#idleOverlay:not([hidden]),#screen:not([hidden])')}))});
   const tvSession=await p.context().newCDPSession(p);
   await tvSession.send('Emulation.setFocusEmulationEnabled',{enabled:true});
   // A real phone never takes OS window focus away from the TV. Playwright
@@ -29,12 +30,17 @@ try{
     await button.waitFor({state:'visible'});
     await p.bringToFront();
     await p.waitForFunction(()=>document.hasFocus()&&!document.hidden);
-    await button.evaluate(el=>el.click());
+    const [response]=await Promise.all([q.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/command')),button.evaluate(el=>el.click())]);
+    assert.equal(response.status(),303,label+' accepted by remote server');
+    await q.locator('#nav[aria-busy="false"]').waitFor();
+    const state=JSON.parse(fs.readFileSync(path.join(process.argv[2],edition,'Elysium/phone-remote-state.js'),'utf8').split(' = ')[1].trim().replace(/;$/,''));
+    assert.equal(state.commands.at(-1).action,label==='→'?'right':'keyboard');
   }
   await phoneTap('→');
   await p.waitForFunction(()=>document.querySelectorAll('#games>a')[1]===document.activeElement);
   await phoneTap('Keyboard');
-  const k=p.locator('#elyKeyboardNext');await k.waitFor();
+  const k=p.locator('#elyKeyboardNext');
+  try{await k.waitFor({timeout:5000})}catch(err){console.error('Remote diagnostic',await p.evaluate(()=>({events:window.remoteTrace,focus:document.hasFocus(),hidden:document.hidden,idle:!!document.querySelector('#idleOverlay:not([hidden]),#screen:not([hidden])'),focused:document.activeElement?.id})));throw err}
   await p.bringToFront();
   await k.getByRole('button',{name:'q',exact:true}).click();
   await k.getByRole('button',{name:'w',exact:true}).click();

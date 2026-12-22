@@ -30,6 +30,19 @@ class Remote(TestCase):
                 state=(Path(t)/"phone-remote-state.js").read_text()
                 data=json.loads(state.split(" = ",1)[1].rstrip(";\n"))
                 self.assertEqual(data["commands"][0]["action"],"right")
+                # Server must not falsely acknowledge a throttled button.
+                session.last=time.monotonic()+1
+                req=urllib.request.Request(session.url+"/command",data=b"action=keyboard",headers={"Origin":"http://"+session.host})
+                with self.assertRaises(urllib.error.HTTPError) as ex:opener.open(req,timeout=3)
+                self.assertEqual(ex.exception.code,429)
+                self.assertEqual(session.commands[-1]["action"],"right")
+                session.last=0
+                import elysium_update
+                with patch.object(elysium_update,"atomic",side_effect=[PermissionError("transient sharing lock"),None]) as retry:
+                    session.publish()
+                    self.assertEqual(retry.call_count,2)
+                with opener.open(req,timeout=3) as res:self.assertEqual(res.status,200)
+                self.assertEqual(session.commands[-1]["action"],"keyboard")
                 self.assertNotIn(session.token,state)
             finally:session.stop()
             state=(Path(t)/"phone-remote-state.js").read_text()

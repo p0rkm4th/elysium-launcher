@@ -975,7 +975,7 @@ def companion_phone_page(path,queue,nonce):
 <section><h2>Remote</h2><form id="nav" method="post" action="'''+action+'">'+controls+'''</form><div id="touchPad" role="group" aria-label="Swipe navigation pad">Swipe to move · tap to select</div><p id="remoteStatus" role="status">TV navigation works while the launcher is focused.</p></section>
 <section><h2>Phone keyboard</h2><form method="post" action="'''+action+'''"><input type="hidden" name="action" value="text"><label>Search on Elysium<input name="text" maxlength="180" required placeholder="Type a movie, show or game"></label><button>Send to TV search</button></form><p>Fills the launcher search field only. Does not submit or type into another app.</p></section>
 <section><h2>Media queue</h2><p>Build a list without interrupting the TV. The TV opens or searches an item only when someone chooses it.</p><form method="post" action="'''+action+'''"><input type="hidden" name="action" value="queue-add"><label>Title<input name="title" maxlength="100" required></label><label>Media link (optional)<input name="url" type="url" maxlength="600" placeholder="https://…"></label><button>Add to queue</button></form>'''+queue_content+'''</section></main>
-<script nonce="'''+nonce+'''">(()=>{const nav=document.getElementById('nav'),pad=document.getElementById('touchPad'),status=document.getElementById('remoteStatus');let start=null,busy=false;async function send(action){if(busy)return;busy=true;try{const r=await fetch(nav.getAttribute('action'),{method:'POST',body:new URLSearchParams({action}),credentials:'same-origin'});status.textContent=r.ok?'Sent to launcher if focused.':'Pairing unavailable; reopen Elysium to pair again.'}catch{status.textContent='Could not reach the TV.'}finally{busy=false}}nav.addEventListener('submit',e=>{if(!e.submitter)return;e.preventDefault();send(e.submitter.value)});pad.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY];pad.setPointerCapture(e.pointerId)});pad.addEventListener('pointerup',e=>{if(!start)return;const dx=e.clientX-start[0],dy=e.clientY-start[1];start=null;send(Math.max(Math.abs(dx),Math.abs(dy))<22?'select':Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy>0?'down':'up')});pad.addEventListener('pointercancel',()=>start=null)})()</script>'''
+<script nonce="'''+nonce+'''">(()=>{const nav=document.getElementById('nav'),pad=document.getElementById('touchPad'),status=document.getElementById('remoteStatus');let start=null,busy=false,pending=[];function send(action){if(pending.length>=4){status.textContent='Remote busy; wait a moment.';return}pending.push({action,at:performance.now()});drain()}async function drain(){if(busy)return;busy=true;nav.setAttribute('aria-busy','true');try{while(pending.length){const next=pending.shift();if(performance.now()-next.at>1000){status.textContent='Remote connection is slow; old input skipped.';continue}status.textContent='Sending…';const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),1500);try{const r=await fetch(nav.getAttribute('action'),{method:'POST',body:new URLSearchParams({action:next.action}),credentials:'same-origin',signal:timeout.signal});status.textContent=r.ok?'Sent to launcher if focused.':r.status===429?'Remote busy; try again.':'Pairing unavailable; reopen Elysium to pair again.';if(!r.ok){pending=[];break}}catch{status.textContent='Could not reach the TV.';pending=[];break}finally{clearTimeout(timer)}await new Promise(r=>setTimeout(r,100))}}finally{busy=false;nav.setAttribute('aria-busy','false')}}nav.addEventListener('submit',e=>{if(!e.submitter)return;e.preventDefault();send(e.submitter.value)});pad.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY];pad.setPointerCapture(e.pointerId)});pad.addEventListener('pointerup',e=>{if(!start)return;const dx=e.clientX-start[0],dy=e.clientY-start[1];start=null;send(Math.max(Math.abs(dx),Math.abs(dy))<22?'select':Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy>0?'down':'up')});pad.addEventListener('pointercancel',()=>start=null)})()</script>'''
 
 
 def companion_manage_queue(app, nonce):
@@ -1066,10 +1066,14 @@ class PhoneRemote:
                                 text=fields.get("text",[""])[0].strip()
                                 if not text or len(text)>180 or any(ord(c)<32 for c in text):raise ValueError()
                                 payload={"text":text}
-                            if now-outer.last>=.08:
-                                outer.peer=self.client_address[0];outer.last=now;outer.seq+=1
-                                outer.commands.append({"seq":outer.seq,"action":action,"at":int(time.time()*1000),**payload})
-                                outer.commands=outer.commands[-24:];outer.publish()
+                            if now-outer.last<.08:
+                                self.send(429,"Remote busy. Try again.");return
+                            previous=outer.commands;old_seq=outer.seq;old_last=outer.last
+                            outer.peer=self.client_address[0];outer.last=now;outer.seq+=1
+                            outer.commands=(previous+[{"seq":outer.seq,"action":action,"at":int(time.time()*1000),**payload}])[-24:]
+                            try:outer.publish()
+                            except (OSError,ValueError):
+                                outer.commands=previous;outer.seq=old_seq;outer.last=old_last;raise
                         else:raise ValueError()
                 except (ValueError,OSError,UnicodeError):self.send(400,"Invalid remote action.");return
                 self.send_response(303);self.send_header("Location",outer.path);self.send_header("Cache-Control","no-store");self.end_headers()
@@ -1097,7 +1101,15 @@ class PhoneRemote:
             if regular(target).stat().st_size>65536 or not target.read_text(encoding="utf-8").startswith("window.ElysiumRemoteState = "):
                 raise ValueError("An unrelated phone remote state file exists.")
         record={"id":self.id,"active":self.running,"expires":int(self.expires*1000),"commands":self.commands if self.running else [],"queue":self.queue}
-        atomic(target,("window.ElysiumRemoteState = "+json.dumps(record,ensure_ascii=True)+";\n").encode())
+        contents=("window.ElysiumRemoteState = "+json.dumps(record,ensure_ascii=True)+";\n").encode()
+        # A Chromium reader can briefly hold the file open on Windows.
+        # Retry only a temporary sharing/permission failure, never write in place.
+        import time
+        for attempt in range(4):
+            try:atomic(target,contents);break
+            except PermissionError:
+                if attempt==3:raise
+                time.sleep(.025*(attempt+1))
     def stop(self):
         self.running=False
         self.thread.join(timeout=4)

@@ -1121,7 +1121,7 @@ if(document.body)attachCouchKeyboard();
 function attachPhoneRemote(){
  const personal=!!document.querySelector('#adminSettings');
  if(!personal&&!document.querySelector('#settings'))return;
- let timer=0,watch=false,token='',seq=0,loading=false;
+ let timer=0,watch=false,token='',seq=0,loading=false,failures=0;
  function add(){
   const panel=document.querySelector('[data-settings-tools40] .toolGrid40');
   if(panel&&!panel.querySelector('[data-remote-next]')){
@@ -1136,7 +1136,7 @@ function attachPhoneRemote(){
   if(loading||document.hidden||!document.hasFocus())return;
   const script=document.createElement('script');loading=true;script.src='phone-remote-state.js?t='+Date.now();
   script.onload=()=>{
-   script.remove();loading=false;
+   script.remove();loading=false;failures=0;
    const s=window.ElysiumRemoteState;delete window.ElysiumRemoteState;
    if(Array.isArray(s?.queue))document.dispatchEvent(new CustomEvent('elysium:companion-queue',{detail:s.queue}));
    if(!s?.active||!Number.isFinite(s.expires)||s.expires<=Date.now()||!Array.isArray(s.commands)){watch=false;return}
@@ -1151,7 +1151,7 @@ function attachPhoneRemote(){
    }
    watch=true;timer=setTimeout(load,180);
   };
-  script.onerror=()=>{script.remove();loading=false;watch=false};
+  script.onerror=()=>{script.remove();loading=false;if(watch&&++failures<=5&&!document.hidden&&document.hasFocus())timer=setTimeout(load,180);else watch=false};
   document.head.append(script);
  }
  function sync(){clearTimeout(timer);timer=0;if(!document.hidden&&document.hasFocus())load()}
