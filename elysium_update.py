@@ -250,9 +250,9 @@ def serve(root, channel):
                 if (Path.home() / "Games" / "Elysium Starter Arcade").is_dir():
                     main += form("arcade-folder", "Open Starter Arcade folder")
                 main += '<p>Starter Arcade installs nine creator-released homebrew games across NES, Game Boy Color, Game Boy Advance, and Sega Genesis. It saves ROMs and an optional RetroArch playlist under your Games folder, with no BIOS or commercial game sets.</p>'
-                main += '<p>Uses WinGet on Windows or Flathub on Linux. Package installers may request permission. Existing browser data and Work settings are not modified.</p>'
+                main += '<p>Uses WinGet on Windows or Flathub on Linux. If Flatpak or WinGet is missing, setup tries the supported system installer. Your operating system may ask permission. Existing browser data and Work settings are not modified.</p>'
                 main += "<ul>" + "".join("<li>" + html.escape(i) + "</li>" for i in list(play_lines)) + "</ul>"
-                main += '<p><a href="https://flashpointarchive.org/downloads" target="_blank" rel="noreferrer">Official Flashpoint installer</a> · <a href="https://docs.libretro.com/guides/navigating/" target="_blank" rel="noreferrer">RetroArch homebrew and free content</a></p>'
+                main += '<p><a href="https://flashpointarchive.org/downloads" target="_blank" rel="noreferrer">Official Flashpoint installer</a> · <a href="https://apps.microsoft.com/detail/9nblggh4nns1" target="_blank" rel="noreferrer">Microsoft App Installer</a> · <a href="https://docs.libretro.com/guides/navigating/" target="_blank" rel="noreferrer">RetroArch homebrew and free content</a></p>'
                 undo = ""
             if desktop:
                 caption = "Create or refresh Elysium desktop shortcut" if os.name=="nt" else "Create the elysium terminal command"

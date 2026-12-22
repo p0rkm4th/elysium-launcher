@@ -56,3 +56,7 @@ In RetroArch, install the relevant cores if needed, then use **Load Content**
 to open a game. To use the combined playlist, copy `Elysium Starter Arcade.lpl`
 into your RetroArch Playlists directory. Elysium never alters an existing
 RetroArch configuration or game library automatically.
+
+### Missing package manager
+
+Play Setup checks for Flatpak on Linux and WinGet on Windows. On supported Linux distributions it requests the normal system authentication to install Flatpak; it does not refresh or upgrade the whole system. On Windows it tries to register or install Microsoft’s signed App Installer package without forcing an elevation. If automatic setup can’t finish, install [Flatpak](https://flathub.org/en/setup) or [Microsoft App Installer](https://learn.microsoft.com/en-us/windows/package-manager/winget/) and retry.

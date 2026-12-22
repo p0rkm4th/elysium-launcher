@@ -28,6 +28,39 @@ class PlaySetup(TestCase):
         self.assertEqual(run.call_count, 1)
         link.assert_not_called()
 
+    def test_missing_flatpak_is_installed_via_fixed_system_manager(self):
+        statuses=[]
+        with patch.object(p.shutil, "which", side_effect=[None,"/usr/bin/flatpak"]), \
+             patch.object(p.Path, "read_text", return_value='ID=garuda\nID_LIKE=arch'), \
+             patch.object(p.Path, "is_file", return_value=True), \
+             patch.object(p, "run", return_value=0) as run:
+            assert p.flatpak_path(statuses.append)=="/usr/bin/flatpak"
+        run.assert_called_once_with(["/usr/bin/pkexec","--disable-internal-agent","/usr/bin/pacman","-S","--needed","--noconfirm","flatpak"],timeout=600)
+        self.assertIn("Continuing",statuses[-1])
+
+    def test_declined_system_prompt_does_not_install_apps(self):
+        statuses=[]
+        with patch.object(p.shutil,"which",return_value=None), \
+             patch.object(p.Path,"read_text",return_value="ID=arch"), \
+             patch.object(p.Path,"is_file",return_value=True), \
+             patch.object(p,"run",return_value=126) as run:
+            p.linux(Path("/fixture"),Path("/fixture"),statuses.append)
+        self.assertEqual(run.call_count,1)
+        self.assertIn("did not finish",statuses[-1])
+
+    def test_winget_recovery_rechecks_and_uses_only_fixed_package_url(self):
+        with patch.dict(os.environ,{},clear=True), \
+             patch.object(p.shutil,"which",side_effect=[None,"winget.exe"]), \
+             patch.object(p.Path,"is_file",return_value=True), \
+             patch.object(p,"run",return_value=0) as run:
+            self.assertEqual(p.winget_path(lambda _:None),"winget.exe")
+        command=run.call_args_list[0].args[0]
+        self.assertIn("-NoProfile",command)
+        self.assertIn("https://aka.ms/getwinget",command[-1])
+        self.assertIn("Get-AuthenticodeSignature",command[-1])
+        self.assertIn("Microsoft Corporation",command[-1])
+        self.assertEqual(run.call_args_list[1].args[0],["winget.exe","--version"])
+
     def test_windows_correct_local_exe(self):
         with tempfile.TemporaryDirectory() as tmp:
             program = Path(tmp)/"RetroArch"/"retroarch.exe"

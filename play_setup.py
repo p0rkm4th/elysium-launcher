@@ -66,10 +66,46 @@ def linux_links(root, app):
     if run([command,"default",desktop.name,scheme],timeout=15):
         raise ValueError("Could not register the Elysium desktop protocol.")
 
+def flatpak_path(report):
+    # The Play Setup button authorizes assistance; Polkit still owns elevation.
+    available = shutil.which("flatpak")
+    if available:
+        return available
+    managers = (
+        ({"arch", "garuda", "manjaro", "endeavouros"}, "pacman", ["-S", "--needed", "--noconfirm", "flatpak"]),
+        ({"debian", "ubuntu", "linuxmint", "pop"}, "apt-get", ["-y", "install", "flatpak"]),
+        ({"fedora", "rhel"}, "dnf", ["-y", "install", "flatpak"]),
+        ({"suse", "opensuse", "opensuse-tumbleweed", "opensuse-leap"}, "zypper", ["--non-interactive", "install", "flatpak"]),
+    )
+    try:
+        info = Path("/etc/os-release").read_text(encoding="utf-8")
+    except OSError:
+        info = ""
+    ids = set()
+    for line in info.splitlines():
+        name, _, val = line.partition("=")
+        if name in ("ID", "ID_LIKE"):
+            ids.update(val.strip().strip('\"').lower().split())
+    pk = Path("/usr/bin/pkexec")
+    for distros, manager, args in managers:
+        m = Path("/usr/bin") / manager
+        if ids.intersection(distros) and pk.is_file() and m.is_file():
+            report(f"Flatpak is missing. Installing from your distribution with {manager}. Approve the system prompt if asked.")
+            status = run([str(pk), "--disable-internal-agent", str(m), *args], timeout=600)
+            if status == 0:
+                found = shutil.which("flatpak")
+                if found:
+                    report("Flatpak is ready. Continuing Play Setup.")
+                    return found
+            report(f"Flatpak setup did not finish (exit {status}). If the prompt was canceled or the distribution package failed, install Flatpak in your terminal and retry.")
+            return None
+    report("Flatpak is missing. No supported graphical install path was found. Install Flatpak with your Linux package manager, then retry.")
+    return None
+
+
 def linux(root, app, report):
-    flatpak = shutil.which("flatpak")
+    flatpak = flatpak_path(report)
     if not flatpak:
-        report("Install Flatpak with your Linux package manager, then retry.")
         return
     report("Checking your user Flathub connection…")
     remote = "elysium-flathub"
@@ -118,10 +154,56 @@ def windows_exe(package, names, folders):
                 candidates.extend((d/n, *[f/n for f in d.glob("*") if f.is_dir()]))
     return next((p for p in candidates if p.is_file()), None)
 
+def winget_path(report):
+    for candidate in (shutil.which("winget.exe"), str(Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WindowsApps/winget.exe") if os.environ.get("LOCALAPPDATA") else None):
+        if candidate and run([candidate, "--version"], timeout=15) == 0:
+            return candidate
+    system = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    ps = system / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    if not ps.is_file():
+        report("WinGet is missing. Install App Installer from Microsoft Store, then retry.")
+        return None
+    report("WinGet is missing. Checking for Microsoft App Installer, then installing the signed stable package if needed.")
+    script = r'''
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+  Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
+  if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
+    & winget.exe --version
+    if ($LASTEXITCODE -eq 0) { exit 0 }
+  }
+} catch {}
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('elysium-appinstaller-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+try {
+  $file = Join-Path $dir 'Microsoft.DesktopAppInstaller.msixbundle'
+  Invoke-WebRequest -UseBasicParsing 'https://aka.ms/getwinget' -OutFile $file
+  $sig = Get-AuthenticodeSignature -LiteralPath $file
+  if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)') {
+    throw 'App Installer package signature could not be verified'
+  }
+  Add-AppxPackage -Path $file
+} finally {
+  Remove-Item -LiteralPath $dir -Recurse -Force
+}
+'''
+    status = run([str(ps), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], timeout=300)
+    if status == 0:
+        candidate = shutil.which("winget.exe")
+        local = os.environ.get("LOCALAPPDATA")
+        if not candidate and local:
+            candidate = str(Path(local) / "Microsoft/WindowsApps/winget.exe")
+        if candidate and run([candidate, "--version"], timeout=15) == 0:
+            report("WinGet is ready. Continuing Play Setup.")
+            return candidate
+    report("Automatic WinGet setup did not finish. Install or update App Installer from Microsoft Store, then retry.")
+    return None
+
+
 def windows(root, app, report):
-    winget = shutil.which("winget.exe")
+    winget = winget_path(report)
     if not winget:
-        report("Install or update Microsoft App Installer to enable WinGet, then retry.")
         return
     spec = importlib.util.spec_from_file_location("windows_clients", app / "windows_clients.py")
     client = importlib.util.module_from_spec(spec)
