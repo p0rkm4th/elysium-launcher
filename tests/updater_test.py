@@ -102,6 +102,18 @@ class Updates(unittest.TestCase):
         self.assertEqual(self.up.version,40)
         self.assertEqual((self.app/"fit26.js").read_text(),"old")
 
+    def test_full_stable_update_leaves_testing_and_rollback_restores_marker(self):
+        (self.root/"elysium-version.txt").write_text("40")
+        native=self.root/"elysium_update.py";native.write_text("beta native")
+        u.atomic(self.up.state/"test-revision",b"20")
+        data=archive(version=41,files={"fit26.js":"stable app","launcher/elysium_update.py":"stable native"})
+        self.up.apply(data,41)
+        self.assertEqual(self.up.version,41);self.assertIsNone(self.up.test_revision)
+        self.assertEqual(native.read_text(),"stable native")
+        self.assertEqual((self.app/"work-profile.json").read_text(),"private work config")
+        self.assertTrue(self.up.rollback());self.assertEqual(self.up.version,40)
+        self.assertEqual(self.up.test_revision,20);self.assertEqual(native.read_text(),"beta native")
+
     def test_testing_manifest_pinned_to_exact_commit(self):
         name=u.FULL_ASSETS["private"]
         sha="a"*40

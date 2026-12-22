@@ -244,11 +244,12 @@ class Install:
 
     def apply(self, data, version, test_revision=None):
         if test_revision is None:
-            if self.test_revision is not None:raise ValueError("This is a testing-channel installation.")
             if version <= self.version:raise ValueError("Elysium is already on that version or newer.")
         elif version!=40 or self.version!=40 or self.test_revision is None or test_revision<=self.test_revision:
             raise ValueError("This v40 test build is not newer or the installation has not opted in.")
         files = payload(data, self.channel, version)
+        if test_revision is None and self.test_revision is not None and "launcher/elysium_update.py" not in files:
+            raise ValueError("Leaving testing requires a full native stable update.")
         originals = {n: self.dest(n).read_bytes() for n in files}
         # Do not rewrite identical extension/native files. Brave invalidates
         # content-script contexts when an unpacked extension is reloaded.
@@ -268,6 +269,7 @@ class Install:
                     self.replace(name,content)
                 atomic(self.state / "version", str(version).encode())
                 if test_revision is not None:atomic(self.state/"test-revision",str(test_revision).encode())
+                else:(self.state/"test-revision").unlink(missing_ok=True)
                 last = self.state / "last"
                 if last.exists():
                     shutil.rmtree(self.directory(last))
@@ -1509,15 +1511,26 @@ def serve(root, channel):
                 elif self.path == "/check":
                     chosen = None
                     test=install.test_revision
-                    version, asset = latest_test(channel) if test is not None else latest(channel)
-                    if version <= (test if test is not None else install.version):
+                    # A numbered stable release supersedes the finished v40
+                    # testing channel. The user still confirms the install.
+                    if test is not None:
+                        try:stable_version,stable_asset=latest(channel)
+                        except (OSError,ValueError,KeyError,TypeError):stable_version,stable_asset=0,None
+                        if stable_version>install.version and stable_asset:
+                            version,asset,revision=stable_version,stable_asset,None
+                        else:
+                            version,asset=latest_test(channel);revision=version
+                    else:
+                        version,asset=latest(channel);revision=None
+                    if version <= (test if revision is not None else install.version):
                         self.page("You’re up to date.")
                     elif not asset:
                         self.page("No compatible update was published for this edition.")
                     else:
-                        chosen = (40 if test is not None else version, asset, version if test is not None else None)
-                        title=f"v40 testing build {version}" if test is not None else f"v{version}"
-                        self.page(f"{title} is ready. Close Elysium on your other tabs before installing.",
+                        chosen = (40 if revision is not None else version, asset, revision)
+                        title=f"v40 testing build {version}" if revision is not None else f"v{version}"
+                        hint=" This leaves the testing channel." if test is not None and revision is None else ""
+                        self.page(f"{title} is ready. Close Elysium on your other tabs before installing."+hint,
                                   ("apply", f"Install {title}"))
                 elif self.path == "/apply" and chosen:
                     version, (url, digest, size), test_revision = chosen

@@ -25,7 +25,7 @@ class TestChannelHTTP(unittest.TestCase):
                 poster=Path(d)/"wallpaper.png";poster.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
                 with socket.socket() as sk:sk.bind(("127.0.0.1",0));port=sk.getsockname()[1]
                 code=("from pathlib import Path;import elysium_update as u,desktop_tools as d;"
-                      f"u.PORTS[{channel!r}]={port};u.latest_test=lambda c:(2,('https://example.invalid/package',{hashlib.sha256(data).hexdigest()!r},{len(data)}));"
+                      f"u.PORTS[{channel!r}]={port};u.latest=lambda c:(40,None);u.latest_test=lambda c:(2,('https://example.invalid/package',{hashlib.sha256(data).hexdigest()!r},{len(data)}));"
                       f"u.fetch=lambda url,limit:Path({str(file)!r}).read_bytes();"
                       f"d.engine_saved_choices=lambda:[Path({str(poster)!r})];d.wol_marker=lambda i:None;assert u.serve(Path({str(root)!r}),{channel!r}) is True")
                 proc=subprocess.Popen([sys.executable,"-B","-c",code],cwd=Path(u.__file__).parent,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
