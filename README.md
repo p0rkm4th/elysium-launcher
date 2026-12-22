@@ -378,3 +378,20 @@ shows an original landscape if offline. Science displays are illustrative,
 calculated or reference data rather than live spacecraft or astronomical tracking.
 Animations stop when the launcher is hidden or woken; reduced-motion/still mode
 uses static frames. This does not control the physical TV's ambient light sensor.
+
+### Helper reliability and Wallpaper Engine
+
+Elysium's localhost settings helper and Brave's Elysium Helper extension are two
+different processes. The native helper waits for requests without a fixed
+12-hour shutdown; an inactive Manifest V3 extension worker is normal and wakes
+when requested. Updates replace only changed files, so an unchanged extension
+does not need reloading. If extension code did change, reload the existing
+extension (do not remove it), ensure **Allow access to file URLs** is enabled,
+and reload Elysium. Its device-local history is preserved.
+
+On Windows, Wallpaper Engine's live CLI query can return no captured output.
+The Wallpaper source setup page also offers saved monitor selections and a
+local project or preview path. Saved monitor choices may lag behind a rotating
+playlist. Select one explicitly; no wallpaper project or script is executed.
+GIF previews are converted to a still image. This integration does not embed
+Wallpaper Engine's live renderer.

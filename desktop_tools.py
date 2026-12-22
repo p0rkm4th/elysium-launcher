@@ -415,7 +415,7 @@ def engine_install_roots():
     if os.name!="nt": return []
     import winreg
     found=[]
-    for hive,sub in ((winreg.HKEY_CURRENT_USER,r"Software\Valve\Steam"),(winreg.HKEY_LOCAL_MACHINE,r"Software\WOW6432Node\Valve\Steam")):
+    for hive,sub in ((winreg.HKEY_CURRENT_USER,r"Software\Valve\Steam"),(winreg.HKEY_LOCAL_MACHINE,r"Software\WOW6432Node\Valve\Steam"),(winreg.HKEY_LOCAL_MACHINE,r"Software\Valve\Steam")):
         try:
             with winreg.OpenKey(hive,sub) as key:
                 for prop in ("SteamPath","InstallPath"):
@@ -424,7 +424,8 @@ def engine_install_roots():
                         if isinstance(value,str): found.append(Path(value))
                     except OSError: pass
         except OSError: pass
-    if os.environ.get("ProgramFiles(x86)"): found.append(Path(os.environ["ProgramFiles(x86)"])/"Steam")
+    for env in ("ProgramFiles(x86)","ProgramFiles"):
+        if os.environ.get(env): found.append(Path(os.environ[env])/"Steam")
     for base in list(found):
         config=base/"steamapps"/"libraryfolders.vdf"
         if config.is_file() and config.stat().st_size<1024*1024:
@@ -445,13 +446,16 @@ def _contained(root,relative):
 
 
 def engine_poster_file(active):
-    from elysium_update import regular
+    from elysium_update import regular,library_local
     # Windows paths from Wallpaper Engine only. Its HTML, JS and scenes are
     # never opened or executed. Read at most one JSON and one raster file.
-    if not active.is_absolute() or str(active).startswith(("\\\\","//")):
+    if not active.is_absolute() or str(active).startswith(("\\\\","//")) or (os.name=="nt" and not library_local(active)):
         raise ValueError("Wallpaper Engine did not return a local file.")
-    source=regular(active.resolve(strict=True))
-    image_types={".png",".jpg",".jpeg",".webp"}
+    source=active.resolve(strict=True)
+    if str(source).startswith(("\\\\","//")):raise ValueError("Wallpaper preview must be local.")
+    image_types={".png",".jpg",".jpeg",".webp",".gif"}
+    if source.is_dir(): source=source/"project.json"
+    source=regular(source)
     if source.suffix.lower() in image_types: return source
     project=source if source.name.lower()=="project.json" else source.parent/"project.json"
     if not project.is_file():
@@ -461,7 +465,7 @@ def engine_poster_file(active):
         raise ValueError("Wallpaper Engine project metadata is unexpectedly large.")
     payload=json.loads(project.read_text(encoding="utf-8-sig"))
     if not isinstance(payload,dict): raise ValueError("Invalid Wallpaper Engine project metadata.")
-    for name in (payload.get("preview"),payload.get("file"),"preview.jpg","preview.png","preview.webp"):
+    for name in (payload.get("preview"),payload.get("file"),"preview.jpg","preview.png","preview.webp","preview.gif"):
         if isinstance(name,str) and Path(name).suffix.lower() in image_types:
             candidate=_contained(project.parent.resolve(),name)
             if candidate.is_file():
@@ -479,28 +483,114 @@ def _static_poster(source):
     raise ValueError("Only non-animated JPG, PNG or WebP previews can be imported.")
 
 
+def _engine_output(data):
+    # Some builds emit UTF-16 or the current Windows code page. Do not
+    # interpret logging, commands, or multiple paths as a wallpaper.
+    if not data or len(data)>8192: raise ValueError("Wallpaper Engine returned no usable path.")
+    encodings=("utf-16","utf-8-sig") if data.startswith((b"\xff\xfe",b"\xfe\xff")) else ("utf-16-le","utf-8-sig") if b"\x00" in data else ("utf-8-sig","mbcs")
+    for encoding in encodings:
+        try:
+            lines=data.decode(encoding).strip().splitlines()
+        except (UnicodeError,LookupError): continue
+        if len(lines)==1 and 0<len(lines[0])<=2048 and "\x00" not in lines[0]:
+            return Path(lines[0].strip().strip('"'))
+    raise ValueError("Wallpaper Engine returned no usable path.")
+
+
+def engine_saved_choices(roots=None, username=None):
+    """Read only the current user's saved selections, not a disk-wide search.
+    Saved values can lag behind playlists, so never silently call them live."""
+    if roots is None:
+        if os.name!="nt":return []
+        roots=engine_install_roots()
+    username=(username if username is not None else os.environ.get("USERNAME","")).casefold()
+    out=[]
+    for root in roots:
+        config=root/"config.json"
+        try:
+            if config.is_symlink() or not config.is_file() or config.stat().st_size>8*1024*1024:continue
+            cfg=json.loads(config.read_text(encoding="utf-8-sig"))
+            if not isinstance(cfg,dict):continue
+            profiles=[cfg]+[v for k,v in cfg.items() if username and k.casefold()==username and isinstance(v,dict)]
+            for profile in profiles:
+                general=profile.get("general",profile)
+                if not isinstance(general,dict):continue
+                wall=general.get("wallpaperconfig",{})
+                entries=wall.get("selectedwallpapers",{}) if isinstance(wall,dict) else {}
+                if not isinstance(entries,dict):continue
+                for i,(monitor,entry) in enumerate(entries.items()):
+                    if i>=32:break
+                    raw=entry.get("file") if isinstance(entry,dict) else None
+                    if not isinstance(raw,str) or not raw or len(raw)>2048:continue
+                    candidate=Path(raw)
+                    if not candidate.is_absolute():
+                        try:candidate=_contained(root.resolve(),raw)
+                        except (OSError,ValueError):continue
+                    try:poster=engine_poster_file(candidate)
+                    except (OSError,ValueError,TypeError):continue
+                    if poster not in out:out.append(poster)
+                    if len(out)>=16:return out
+        except (OSError,ValueError,TypeError):continue
+    return out
+
+
+def _engine_poster_bytes(source):
+    if source.suffix.lower()!=".gif":return _static_poster(source)
+    if os.name!="nt":raise ValueError("GIF preview conversion is available on Windows.")
+    # A native first-frame JPEG: no third-party developer code is opened.
+    if source.stat().st_size>30*1024*1024:raise ValueError("GIF preview exceeds 30 MiB.")
+    with source.open("rb") as f:
+        if f.read(6) not in (b"GIF87a",b"GIF89a"):raise ValueError("Invalid GIF preview.")
+    with tempfile.TemporaryDirectory() as td:
+        target=Path(td)/"still.jpg"
+        script="""Add-Type -AssemblyName System.Drawing
+$im=[System.Drawing.Image]::FromFile($env:ELYSIUM_GIF_SOURCE)
+try {
+ if($im.Width -gt 8192 -or $im.Height -gt 8192){throw 'GIF dimensions exceed limit'}
+ $factor=[Math]::Min(1.0,[Math]::Min(3840.0/$im.Width,2160.0/$im.Height))
+ $bmp=[System.Drawing.Bitmap]::new([int][Math]::Max(1,[int]($im.Width*$factor)),[int][Math]::Max(1,[int]($im.Height*$factor)))
+ try {
+  $g=[System.Drawing.Graphics]::FromImage($bmp)
+  try {$g.Clear([System.Drawing.Color]::Black);$g.DrawImage($im,0,0,$bmp.Width,$bmp.Height)} finally {$g.Dispose()}
+  $bmp.Save($env:ELYSIUM_GIF_TARGET,[System.Drawing.Imaging.ImageFormat]::Jpeg)
+ } finally {$bmp.Dispose()}
+} finally {$im.Dispose()}
+"""
+        ps=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+        env=dict(os.environ,ELYSIUM_GIF_SOURCE=str(source),ELYSIUM_GIF_TARGET=str(target))
+        subprocess.run([str(ps),"-NoProfile","-NonInteractive","-Command",script],env=env,capture_output=True,timeout=12,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+        return _static_poster(target)
+
+
+def save_engine_poster(app,source):
+    from elysium_update import atomic
+    poster=engine_poster_file(source)
+    dest=app/POSTER_NAME
+    if dest.is_symlink() or (dest.exists() and not dest.is_file()):
+        raise ValueError("The Elysium wallpaper cache path is not a normal file.")
+    atomic(dest,_engine_poster_bytes(poster))
+
+
 def capture_engine_poster(app):
     if os.name!="nt": raise ValueError("Wallpaper Engine’s supported desktop app is Windows-only.")
-    from elysium_update import atomic
     tasklist=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"tasklist.exe"
     flags={"creationflags":subprocess.CREATE_NO_WINDOW}
+    roots=engine_install_roots()
     chosen=None
     for name in ("wallpaper64.exe","wallpaper32.exe"):
         listing=subprocess.run([str(tasklist),"/FI",f"IMAGENAME eq {name}","/FO","CSV","/NH"],capture_output=True,timeout=4,**flags)
         if listing.returncode or name.encode().lower() not in listing.stdout.lower(): continue
-        chosen=next((root/name for root in engine_install_roots() if (root/name).is_file() and not (root/name).is_symlink()),None)
+        chosen=next((root/name for root in roots if (root/name).is_file() and not (root/name).is_symlink()),None)
         if chosen is not None: break
     if chosen is None:
-        raise ValueError("Open Wallpaper Engine from Steam, select a wallpaper, then try again.")
-    result=subprocess.run([str(chosen),"-control","getWallpaper"],cwd=chosen.parent,
-                          capture_output=True,timeout=8,check=True,**flags)
-    lines=result.stdout.decode("utf-8-sig",errors="replace").strip().splitlines()
-    if len(lines)!=1 or len(lines[0])>2048: raise ValueError("Wallpaper Engine did not return one wallpaper path.")
-    source=engine_poster_file(Path(lines[0].strip().strip('"')))
-    dest=app/POSTER_NAME
-    if dest.is_symlink() or (dest.exists() and not dest.is_file()):
-        raise ValueError("The Elysium wallpaper cache path is not a normal file.")
-    atomic(dest,_static_poster(source))
+        raise ValueError("Open Wallpaper Engine from Steam and select a wallpaper, or use a saved selection below.")
+    try:
+        result=subprocess.run([str(chosen),"-control","getWallpaper"],cwd=chosen.parent,
+                              capture_output=True,timeout=8,check=True,**flags)
+        source=_engine_output(result.stdout)
+        save_engine_poster(app,source)
+    except (OSError,ValueError,subprocess.SubprocessError) as err:
+        raise ValueError("Live wallpaper unavailable. Choose a saved wallpaper below or paste its local project/preview path.") from err
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

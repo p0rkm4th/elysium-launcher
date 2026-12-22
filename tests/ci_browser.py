@@ -62,6 +62,8 @@ elysium_update.serve(Path.cwd(),'public')
             run("welcome.cjs",public,env=env)
             run("profile.cjs",env=env)
             run("history.cjs",env=env)
+            run("helper-reconnect.cjs",env=env)
+            run("helper-worker.cjs",env=env)
         finally:
             if proc.poll() is None:proc.terminate();proc.wait(timeout=10)
 if __name__=="__main__":main()

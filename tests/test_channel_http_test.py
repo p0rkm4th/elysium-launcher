@@ -1,3 +1,5 @@
+import os
+import urllib.parse
 import hashlib,io,json,re,socket,subprocess,sys,tempfile,time,unittest,urllib.error,urllib.request,zipfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -20,11 +22,12 @@ class TestChannelHTTP(unittest.TestCase):
                     z.writestr("fit26.js","test revision two")
                     z.writestr("launcher/desktop_tools.py","test native")
                 data=io_zip.getvalue();file=Path(d)/"package.zip";file.write_bytes(data)
+                poster=Path(d)/"wallpaper.png";poster.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
                 with socket.socket() as sk:sk.bind(("127.0.0.1",0));port=sk.getsockname()[1]
                 code=("from pathlib import Path;import elysium_update as u,desktop_tools as d;"
                       f"u.PORTS[{channel!r}]={port};u.latest_test=lambda c:(2,('https://example.invalid/package',{hashlib.sha256(data).hexdigest()!r},{len(data)}));"
                       f"u.fetch=lambda url,limit:Path({str(file)!r}).read_bytes();"
-                      f"d.wol_marker=lambda i:None;assert u.serve(Path({str(root)!r}),{channel!r}) is True")
+                      f"d.engine_saved_choices=lambda:[Path({str(poster)!r})];d.wol_marker=lambda i:None;assert u.serve(Path({str(root)!r}),{channel!r}) is True")
                 proc=subprocess.Popen([sys.executable,"-B","-c",code],cwd=Path(u.__file__).parent,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 try:
                     origin=f"http://127.0.0.1:{port}";opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -35,14 +38,24 @@ class TestChannelHTTP(unittest.TestCase):
                         except OSError:time.sleep(.1)
                     else:self.fail("Native update server did not start.")
                     self.assertIn("v40 · Testing build 1",page)
+                    with opener.open(origin+"/status",timeout=3) as res: status=json.loads(res.read())
+                    self.assertEqual(status["service"],"elysium-helper")
+                    self.assertEqual(status["channel"],channel)
+                    self.assertEqual(status["install"],hashlib.sha256(os.path.normcase(str(root.resolve())).encode()).hexdigest())
                     with opener.open(origin+"/library",timeout=3) as res:library=res.read().decode()
                     self.assertIn("Elysium Game Library",library)
                     self.assertIn("Find local games",library)
                     self.assertIn("Return to Elysium",library)
                     self.assertIn("Private edition" if channel=="private" else "Public edition",library)
                     token=re.search(r'name="token" value="([A-Za-z0-9_-]+)"',page)[1]
-                    def post(path):
-                        with opener.open(urllib.request.Request(origin+path,data=("token="+token).encode(),headers={"Origin":origin}),timeout=4) as res:return res.read().decode()
+                    def post(path,fields=None):
+                        data=urllib.parse.urlencode({"token":token,**(fields or {})}).encode()
+                        with opener.open(urllib.request.Request(origin+path,data=data,headers={"Origin":origin}),timeout=4) as res:return res.read().decode()
+                    if os.name=="nt":
+                        with opener.open(origin+"/wallpaper",timeout=3) as res: wallpaper=res.read().decode()
+                        self.assertIn("Import saved selection",wallpaper)
+                        self.assertIn("Still imported.",post("/wallpaper-saved",{"path":str(poster)}))
+                        self.assertEqual((app/"wallpaper-engine-preview37.img").read_bytes(),poster.read_bytes())
                     self.assertIn("Install v40 testing build 2",post("/check"))
                     self.assertIn("Installed v40 testing build 2",post("/apply"))
                     proc.wait(timeout=5)

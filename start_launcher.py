@@ -1,6 +1,8 @@
 """Launch Brave and the per-user Elysium helper without tying them to a terminal."""
 import argparse
 import html
+import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -20,8 +22,17 @@ def detach():
     return {"start_new_session":True}
 
 def endpoint_ok(port):
+    opener=build_opener(ProxyHandler({}))
     try:
-        with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{port}/desktop",timeout=.7) as res:
+        with opener.open(f"http://127.0.0.1:{port}/status",timeout=1.5) as res:
+            state=json.loads(res.read(4096))
+        identity=hashlib.sha256(os.path.normcase(str(ROOT.resolve())).encode("utf-8")).hexdigest()
+        channel=next((k for k,v in PORTS.items() if v==port),None)
+        return state=={"service":"elysium-helper","channel":channel,"install":identity}
+    except (OSError,URLError,ValueError):
+        pass # Older helpers expose only their exact desktop setup page.
+    try:
+        with opener.open(f"http://127.0.0.1:{port}/desktop",timeout=.7) as res:
             page=html.unescape(res.read(128*1024).decode("utf-8"))
         return "Elysium Launcher Setup" in page and "Install: "+str(ROOT)+"</p>" in page
     except (OSError,URLError,ValueError):

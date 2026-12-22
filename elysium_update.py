@@ -250,6 +250,10 @@ class Install:
             raise ValueError("This v40 test build is not newer or the installation has not opted in.")
         files = payload(data, self.channel, version)
         originals = {n: self.dest(n).read_bytes() for n in files}
+        # Do not rewrite identical extension/native files. Brave invalidates
+        # content-script contexts when an unpacked extension is reloaded.
+        files={n:content for n,content in files.items() if content!=originals[n]}
+        originals={n:originals[n] for n in files}
         with tempfile.TemporaryDirectory(dir=self.state) as tmp:
             staging = Path(tmp) / "backup"
             staging.mkdir()
@@ -271,6 +275,7 @@ class Install:
             except BaseException:
                 self.recover()
                 raise
+        return set(files)
 
     def rollback(self):
         last = self.state / "last"
@@ -647,7 +652,16 @@ def serve(root, channel):
                 undo=""
                 if os.name=="nt":
                     main=form("wallpaper-capture","Import current Wallpaper Engine still")
-                    main+='<p>Keep Wallpaper Engine running and choose the wallpaper there. Then import or refresh its still here. Return to Elysium and select <strong>Use Wallpaper Engine still</strong>.</p>'
+                    main+='<p>Keep Wallpaper Engine running. If live detection fails, select one of its saved monitor wallpapers or paste the path of a project or preview file. Saved selections may not reflect a currently rotating playlist.</p>'
+                    import desktop_tools
+                    candidates=desktop_tools.engine_saved_choices()
+                    if candidates:
+                        options="".join(f'<option value="{html.escape(str(f),quote=True)}">{html.escape(f.parent.name+" / "+f.name)}</option>' for f in candidates)
+                        main+=f'<form method="post" action="/wallpaper-saved"><input type="hidden" name="token" value="{nonce}"><label>Saved wallpaper <select name="path">{options}</select></label><button type="submit">Import saved selection</button></form>'
+                    else:main+='<p>No saved project with an image preview was found.</p>'
+                    main+=f'<form method="post" action="/wallpaper-manual"><input type="hidden" name="token" value="{nonce}"><label>Local project folder or image path <input name="path" maxlength="2048" placeholder="C:\\...\\preview.jpg" required></label><button type="submit">Import local preview</button></form>'
+                    main+='<p>After import, return to Elysium and select <strong>Use Wallpaper Engine still</strong>. GIF previews are converted to a single frame, not animated.</p>'
+
                 else:
                     main='<p>Wallpaper Engine does not offer an official Linux desktop client. Return to Appearance and choose a local image instead.</p>'
                 main+='<p>Only a local raster image or the project’s still preview is copied; no wallpaper projects or scripts are opened. Your texture and palette stay separate.</p>'
@@ -826,6 +840,12 @@ def serve(root, channel):
         def do_GET(self):
             nonlocal chosen_dashboard_look
             u = urlsplit(self.path)
+            if self.good_host() and u.path=="/status":
+                identity=hashlib.sha256(os.path.normcase(str(install.root.resolve())).encode("utf-8")).hexdigest()
+                body=json.dumps({"service":"elysium-helper","channel":channel,"install":identity}).encode()
+                self.send_response(200);self.send_header("Content-Type","application/json")
+                self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)))
+                self.end_headers();self.wfile.write(body);return
             if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes", "/flashpoint", "/extensions", "/uninstall", "/remote", "/telemetry", "/repair", "/couch", "/wol", "/appliance", "/library", "/htpc", "/remote-play"):
                 self.send_error(404)
                 return
@@ -851,7 +871,7 @@ def serve(root, channel):
                 return
             try:
                 n = int(self.headers.get("Content-Length", "0"))
-                if not 0 < n < (12000 if self.path in ("/welcome-save","/welcome-discover","/library-scan") else 512):
+                if not 0 < n < (12000 if self.path in ("/welcome-save","/welcome-discover","/library-scan","/wallpaper-saved","/wallpaper-manual") else 512):
                     raise ValueError()
                 form = self.rfile.read(n).decode()
                 token = parse_qs(form, max_num_fields=44).get("token", [""])[0]
@@ -1034,10 +1054,19 @@ def serve(root, channel):
                     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as err:
                         msg="Import stopped. "+str(err)
                     self.page(msg,themes=True)
-                elif self.path=="/wallpaper-capture":
+                elif self.path in ("/wallpaper-capture","/wallpaper-saved","/wallpaper-manual"):
                     import desktop_tools
                     try:
-                        desktop_tools.capture_engine_poster(install.app)
+                        if os.name!="nt":raise ValueError("Wallpaper Engine integration is Windows-only.")
+                        if self.path=="/wallpaper-capture":
+                            desktop_tools.capture_engine_poster(install.app)
+                        else:
+                            raw=parse_qs(form,max_num_fields=44).get("path",[""])[0].strip().strip('"')
+                            if not raw or len(raw)>2048:raise ValueError("Choose a local project or preview path.")
+                            source=Path(raw)
+                            if self.path=="/wallpaper-saved" and source not in desktop_tools.engine_saved_choices():
+                                raise ValueError("Saved selection changed. Refresh and choose again.")
+                            desktop_tools.save_engine_poster(install.app,source)
                         msg="Still imported. Return to Elysium and select Use Wallpaper Engine still."
                     except (OSError,ValueError,subprocess.SubprocessError) as err:
                         msg="No wallpaper changed. "+str(err)
@@ -1150,11 +1179,13 @@ def serve(root, channel):
                     data = fetch(url, size)
                     if len(data) != size or not compare_digest(hashlib.sha256(data).hexdigest(), digest):
                         raise ValueError("Update download could not be verified.")
-                    names=payload(data,channel,version)
+                    package=payload(data,channel,version)
+                    names={n for n,content in package.items() if install.dest(n).read_bytes()!=content}
                     native=bool(NATIVE_FILES.intersection(names))
                     if native and play_job is not None and play_job.is_alive():
                         raise ValueError("Let Play Setup finish, then check for updates again.")
-                    install.apply(data, version, test_revision)
+                    names=install.apply(data, version, test_revision)
+                    native=bool(NATIVE_FILES.intersection(names))
                     title=f"v40 testing build {test_revision}" if test_revision is not None else f"v{version}"
                     self.page(f"Installed {title}. " + ("Reload Elysium. Its local helper will restart automatically; if it does not respond, reopen from the launcher." if native else "Reload Elysium to use it.") + (" Then go to Settings → Browser extensions to reload the existing Helper; do not remove it." if any(n.startswith("Results/") for n in names) else ""))
                     restart=native
@@ -1197,15 +1228,12 @@ def serve(root, channel):
         import play_setup
         if hasattr(play_setup,"flashpoint_ready"):play_setup.flashpoint_ready(install)
         # Socket readiness wakes us immediately for a request. No per-second idle wake.
-        until = time.monotonic() + 12 * 60 * 60
         while not restart:
-            remaining=until-time.monotonic()
             sleep_timer.expire(play_job is not None and play_job.is_alive())
-            if remaining<=0 and sleep_timer.remaining() is None and not (play_job is not None and play_job.is_alive()):
-                break
             due=sleep_timer.remaining()
-            server.timeout=max(1,remaining) if remaining>0 else 15
-            if due is not None:server.timeout=min(server.timeout,max(.1,due))
+            # The helper is a local service. It must not silently expire
+            # every 12 hours. Idle socket waits consume no polling CPU.
+            server.timeout=None if due is None else max(.1,due)
             server.handle_request()
         if remote_session is not None:remote_session.stop()
     return relaunch

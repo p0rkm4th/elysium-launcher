@@ -3,7 +3,15 @@
 const HistoryView=(()=>{
  const el=(tag,css,text)=>{const n=document.createElement(tag);if(css)n.className=css;if(text)n.textContent=text;return n};
  const button=(name,fn)=>{const b=el('button','',name);b.type='button';b.onclick=fn;return b};
- const request=async(type,data={})=>{try{return await chrome.runtime.sendMessage({type,...data})}catch{return null}};
+ const request=async(type,data={})=>{
+  const safe=type==='history:read';let last;
+  for(let attempt=0;attempt<(safe?2:1);attempt++){
+   try{const result=await chrome.runtime.sendMessage({type,...data});if(result)return result}
+   catch(err){last=String(err?.message||err);if(/context invalidated|extension context/i.test(last))return {ok:false,code:'invalidated',error:'Helper was updated. Reload this Elysium tab to reconnect.'}}
+   if(safe&&attempt===0)await new Promise(resolve=>setTimeout(resolve,300));
+  }
+  return {ok:false,code:'offline',error:'Helper did not respond. Retry, or reload this tab if it was recently updated.'};
+ };
  const named=e=>e.evidence==='played'&&!/^(?:Netflix video \d+|Netflix|YouTube|Hulu|Prime Video)$/i.test(e.title);
  function groups(events,kind,playedOnly=false){
 
@@ -120,6 +128,7 @@ const HistoryView=(()=>{
   const title=el('h2','','History'),header=el('header','ehHead');header.append(title);
   if(close)header.append(button('Done',close));
   const status=el('p','ehStatus24','Checking recording…');status.setAttribute('role','status');
+  const recovery=el('div','ehControls');recovery.hidden=true;recovery.append(button('Retry connection',()=>update(request('history:read'))),button('Reload this tab',()=>location.reload()));
   const lane=el('div','ehControls'), controls=el('div','ehControls'),list=el('div','ehList'), settings=el('div','ehSettings');
   const search=el('input','ehFilter');search.type='search';search.placeholder='Find a title or service';search.setAttribute('aria-label','Filter history');
   const count=el('small','ehCount');
@@ -193,7 +202,7 @@ const HistoryView=(()=>{
   const signal=el('p','ehHint');
   services.append(signal);
   settings.append(pause,erase);
-  root.append(header,status,lane,controls,search,list,count,roulettePanel,settings,services,manual,hint);
+  root.append(header,status,recovery,lane,controls,search,list,count,roulettePanel,settings,services,manual,hint);
   search.oninput=()=>{filter=search.value.trim().toLowerCase();dayLimit=50;render()};
   function inRecord(e){return e.kind===kind&&(!filter||e.title.toLowerCase().includes(filter)||e.service.toLowerCase().includes(filter))}
   function meta(e){
@@ -220,7 +229,7 @@ const HistoryView=(()=>{
   }
   function render(){
    status.textContent=problem||(state.enabled?'Recording on this device':'Recording is paused');
-   status.dataset.state=problem?'error':state.enabled?'on':'off';
+   status.dataset.state=problem?'error':state.enabled?'on':'off';recovery.hidden=!problem;
    title.textContent=(kind==='watch'?'Watch':'Play')+' History';
    [...lane.children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.kind===kind)));
    const events=state.events.filter(inRecord);
@@ -266,7 +275,7 @@ const HistoryView=(()=>{
    if(!cards.length){message(state.enabled?(kind==='watch'?'No named plays yet. Turn on a supported service below, open a fresh player tab, and watch for about a minute.':'No launches yet. Open an app from Play.'):'History is paused. Enable it to begin recording.');return}
    list.append(...cards.map(groupedCard));
   }
-  async function update(task){const r=await task;if(r?.ok&&Array.isArray(r.events)){state=r;problem='';render()}else{problem=r?.error||'Can’t reach Elysium Helper. Reload the extension and refresh this tab.';render()}return r}
+  async function update(task){const r=await task;if(r?.ok&&Array.isArray(r.events)){state=r;problem='';render()}else{problem=r?.error||'Helper did not respond. Retry connection.';render()}return r}
   render();return {refresh:()=>update(request('history:read')),render};
  }
  return {el,button,request,mount,link,groups,resumeEvents,resumeLink,resumeURL,partial,detail,roulettePool,roulettePick,rouletteDetail};

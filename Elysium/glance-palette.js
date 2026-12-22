@@ -550,8 +550,8 @@ function attachWallpaperSources37(){
  .wallSourceButtons37 button {font-size:inherit;min-height:40px}
  .wallAdaptive37 {display:flex;align-items:center;gap:.5em;margin-top:.7em}
  `;document.head.append(css);
- const summaries=[],status=[],toggles=[];
- function say(text){for(const elem of status)elem.textContent=text}
+ const summaries=[],status=[],toggles=[];let lastStatus='';
+ function say(text){lastStatus=text;for(const elem of status)elem.textContent=text}
  function sampledColors(img){
   const c=document.createElement('canvas');c.width=24;c.height=16;
   const context=c.getContext('2d',{willReadFrequently:true});
@@ -636,7 +636,7 @@ function attachWallpaperSources37(){
  async function loadFile(file){
   if(!file)return;
   const request=++activeRequest;
-  if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>32*1024*1024){say('Choose a JPG, PNG or WebP image under 32 MiB.');return}
+  if(!/^image\/(png|jpeg|webp|gif)$/.test(file.type)||file.size>32*1024*1024){say('Choose a JPG, PNG, WebP or GIF image under 32 MiB.');return}
   try{
    const bitmap=await createImageBitmap(file);
    const factor=Math.min(1,3840/bitmap.width,2160/bitmap.height);
@@ -664,9 +664,9 @@ function attachWallpaperSources37(){
   details.addEventListener('toggle',()=>{
   if(!details.open||details.children.length>1)return;
   const bar=document.createElement('div');bar.className='wallSourceButtons37';
-  const info=document.createElement('p');info.textContent='Optional. This changes the background only; your theme colors and texture stay separate.';
-  const report=document.createElement('p');report.setAttribute('role','status');status.push(report);
-  const pick=document.createElement('input');pick.type='file';pick.accept='image/jpeg,image/png,image/webp';pick.hidden=true;
+  const info=document.createElement('p');info.textContent='Optional. This changes the background only; your theme colors and texture stay separate. Wallpaper Engine imports a still, not a live renderer.';
+  const report=document.createElement('p');report.setAttribute('role','status');status.push(report);report.textContent=lastStatus;
+  const pick=document.createElement('input');pick.type='file';pick.accept='image/jpeg,image/png,image/webp,image/gif';pick.hidden=true;
   pick.onchange=()=>{const file=pick.files[0];pick.value='';loadFile(file)};
   function act(label,click){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=click;bar.append(b);}
   act('Choose local image',()=>pick.click());
@@ -1686,10 +1686,23 @@ if(document.body)attachLivingCityNext();
    return false
   }
   window.ElysiumLayoutNav={move:layoutMove};
-  // Mouse hover only becomes the navigation origin when nothing is focused.
+  // Real mouse movement selects an origin even if a previous click left
+  // keyboard focus on a tab/footer. Consume that intent once, so a stationary
+  // pointer cannot pull keyboard/controller focus back after a category switch.
+  let pointerOrigin=null,pointerXY='';
+  document.addEventListener('pointermove',e=>{
+   if(e.pointerType!=='mouse'||document.body.dataset.elysiumLayout!=='xmb')return;
+   const xy=e.clientX+','+e.clientY;if(xy===pointerXY)return;pointerXY=xy;
+   const id=currentCategory(),apps=categoryApps(id),grid=categoryGrid(id);
+   pointerOrigin=apps.find(el=>el===e.target||el.contains(e.target))||(grid?.contains(e.target)?apps.find(el=>appKey(el)===remembered.get(id))||apps[0]:null)||null;
+  },{passive:true});
   document.addEventListener('keydown',e=>{
-   if(!e.key.startsWith('Arrow')||document.activeElement!==document.body||document.body.dataset.elysiumLayout==='tablet'||document.querySelector('dialog:modal'))return;
-   const hovered=categoryApps(currentCategory()).find(el=>el.matches(':hover'));
+   const mode=document.body.dataset.elysiumLayout,focused=document.activeElement;
+   if(!e.key.startsWith('Arrow')){pointerOrigin=null;return}
+   if(mode==='tablet'||document.querySelector('dialog:modal,#elyKeyboardNext:not([hidden]),#idleOverlay:not([hidden]),#screen:not([hidden])')||focused?.matches('input,select,textarea,[contenteditable=true]'))return;
+   const apps=categoryApps(currentCategory());
+   const hovered=mode==='xmb'&&apps.includes(pointerOrigin)?pointerOrigin:focused===document.body?apps.find(el=>el.matches(':hover')):null;
+   pointerOrigin=null;
    if(hovered){hovered.focus();if(layoutMove(e.key.slice(5))){e.preventDefault();e.stopImmediatePropagation()}}
   },true);
   const observer=new MutationObserver(refreshLabels),panels=[];

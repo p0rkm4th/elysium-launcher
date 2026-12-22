@@ -50,6 +50,16 @@ for(const edition of (process.env.ELYSIUM_TEST_EDITIONS||'public,private').split
    assert.ok(await links.nth(1).evaluate(el=>el===document.activeElement),'XMB restored previous Watch focus');
    await p.keyboard.press('ArrowRight');await p.waitForFunction(()=>document.querySelector('#play').getAttribute('aria-pressed')==='true');
    assert.ok(await games.nth(1).evaluate(el=>el===document.activeElement),'XMB restored previous Play focus');
+   // A pointer hovering an app is an XMB origin even when the last click
+   // left focus elsewhere. Repeated arrows use keyboard focus, not stale hover.
+   await p.locator('main>footer>button:visible').first().focus();
+   await games.nth(1).hover();
+   await p.keyboard.press('ArrowLeft');
+   await p.waitForFunction(()=>document.getElementById('watch').getAttribute('aria-pressed')==='true');
+   assert.ok(await p.evaluate(()=>document.querySelector('#tiles').contains(document.activeElement)),'hover crosses category and focuses app');
+   await p.keyboard.press('ArrowRight');
+   await p.waitForFunction(()=>document.getElementById('play').getAttribute('aria-pressed')==='true');
+   assert.ok(await games.nth(1).evaluate(el=>el===document.activeElement),'stationary pointer does not strand XMB navigation');
   }
   if(mode==='dashboard'&&viewport.width>=760){
    await games.first().focus();await p.keyboard.press('ArrowLeft');

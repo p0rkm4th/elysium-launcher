@@ -47,6 +47,14 @@ class Updates(unittest.TestCase):
         self.assertEqual(self.up.version, 34)
         self.assertEqual((self.app / "fit26.js").read_text(), "old")
 
+    def test_identical_files_are_not_replaced_or_rolled_back(self):
+        dst=self.app/"glance-palette.js";before=dst.stat().st_mtime_ns
+        changed=self.up.apply(archive(files={"fit26.js":"new","glance-palette.js":"old palette"}),35)
+        self.assertEqual(changed,{"fit26.js"})
+        self.assertEqual(dst.stat().st_mtime_ns,before)
+        self.assertTrue(self.up.rollback())
+        self.assertEqual(dst.stat().st_mtime_ns,before)
+
     def test_wrong_edition_and_unlisted_paths_are_rejected(self):
         for payload in (archive("public"), archive(files={"Elysium.html": "new"}),
                         archive(files={"work-profile.json": "new"}), archive(files={"../anything": "new"})):

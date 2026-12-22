@@ -76,3 +76,5 @@ body[data-texture37]:not([data-texture37="dark-aero"]) .ehRouletteLaunch{border-
 @media(max-width:650px){.ehRoulette .ehControls button{min-width:0;flex:1 1 40%}.ehRouletteResult{padding:12px}}
 
 #elyHistoryEntry::before,#elyHistoryEntry::after{content:none!important;display:none!important}
+
+.ehControls[hidden]{display:none!important}
