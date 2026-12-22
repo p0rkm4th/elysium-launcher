@@ -156,3 +156,7 @@ administer; dashboards do not need SSH key access.
 ### Surface textures
 
 **Theme → Texture** lets you use an original dark Aero, matte, industrial, or retro surface with any palette. See [the finish guide](TEXTURES.md).
+
+### Franchise-inspired palettes
+
+Search the Theme picker for 80 new palettes. [Browse optional wallpaper sources](THEME-SOURCES.md). The public release contains palettes, not third-party wallpaper files.

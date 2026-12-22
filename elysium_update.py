@@ -236,8 +236,14 @@ def serve(root, channel):
                                        f'<button type="submit">{label}</button></form>')
             main = form(*action) if action else form("check", "Check GitHub for updates")
             undo = form("rollback", "Restore previous version") if (install.state / "last").is_dir() else ""
+            refresh = ""
             if play:
                 active = play_job is not None and play_job.is_alive()
+                if active:
+                    refresh = '<meta http-equiv="refresh" content="3;url=/play">'
+                    message = "Setup is running. Status updates automatically."
+                elif not message and play_lines:
+                    message = "Setup finished. Check the results below for any apps that need attention."
                 main = ('<p><a href="/play">Refresh setup status</a></p>' if active else
                         form("play-install", "Install and link Play apps") +
                         form("arcade-install", "Get started: install 9 homebrew games"))
@@ -281,7 +287,7 @@ def serve(root, channel):
                 main+='<p>Only a local raster image or the project’s still preview is copied; no wallpaper projects or scripts are opened. Your texture and palette stay separate.</p>'
             heading = "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
             label = "Private edition (shared components only)" if channel == "private" else "Public edition"
-            body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">{refresh}'
                     f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
                     'body{background:radial-gradient(ellipse at 72% -15%,#1e344e 0,transparent 56%),#080d16;'
                     'color:#eff6ff;font:18px system-ui;'

@@ -23,6 +23,88 @@ const morePalettes=[
  ['deep-jade','Deep Jade','#1b4d40','#263e4e','#a9f5d6'],
  ['twilight','Twilight Mirror','#372f70','#21394d','#d4ddff'],
 ];
+morePalettes.push(
+ ["theme37-1", "Cyberpunk · Neon Crossfire", "#5c5c2f", "#6e3041", "#f2c7cb"],
+ ["theme37-2", "Cyberpunk · Electric Streets", "#372f5c", "#306e68", "#c7eef2"],
+ ["theme37-3", "Cyberpunk · Sunset in Night City", "#4c5c2f", "#6e3430", "#f2d2c7"],
+ ["theme37-4", "God of War · Lake of Nine", "#3e2f5c", "#306a6e", "#c7e7f2"],
+ ["theme37-5", "God of War · Torch Against the Storm", "#515c2f", "#6e3032", "#f2cdc7"],
+ ["theme37-6", "God of War · Realm Rift", "#472f5c", "#305e6e", "#c7dff2"],
+ ["theme37-7", "Halo · Red Team Landing", "#475c2f", "#6e3b30", "#f2d6c7"],
+ ["theme37-8", "Halo · Crimson Encounter", "#5c582f", "#6e3046", "#f2c7ce"],
+ ["theme37-9", "Halo · Fireteam Muster", "#5c582f", "#6e3046", "#f2c7ce"],
+ ["theme37-10", "Forza · Hangar Run", "#475c2f", "#6e3c30", "#f2d7c7"],
+ ["theme37-11", "Forza · Thunder on the Trail", "#452f5c", "#30606e", "#c7e1f2"],
+ ["theme37-12", "Forza · Night Drift", "#5c542f", "#6e304c", "#f2c7d2"],
+ ["theme37-13", "Valheim · The Longship", "#3b2f5c", "#306e6d", "#c7ebf2"],
+ ["theme37-14", "Valheim · Blue Torch Crypt", "#442f5c", "#30626e", "#c7e2f2"],
+ ["theme37-15", "Valheim · Lanterns in the Mist", "#2f4c5c", "#306e35", "#c7f2d2"],
+ ["theme37-16", "Portal · Aperture Elevator", "#3e2f5c", "#30696e", "#c7e7f2"],
+ ["theme37-17", "Portal · Incinerator", "#5b5c2f", "#6e3041", "#f2c7ca"],
+ ["theme37-18", "Portal · The Old Facility", "#3e2f5c", "#306b6e", "#c7e8f2"],
+ ["theme37-19", "The Witcher · Embers in the Hollow", "#595c2f", "#6e303d", "#f2c7c8"],
+ ["theme37-20", "The Witcher · Market Gate", "#405c2f", "#6e4530", "#f2ddc7"],
+ ["theme37-21", "The Witcher · Mountain Dusk", "#4f5c2f", "#6e3030", "#f2cfc7"],
+ ["theme37-22", "Resident Evil · A Road to Valdelobos", "#312f5c", "#306e60", "#c7f2f1"],
+ ["theme37-23", "Resident Evil · Cabin in the Dark", "#465c2f", "#6e3d30", "#f2d8c7"],
+ ["theme37-24", "Resident Evil · Lantern Passage", "#435c2f", "#6e4130", "#f2dbc7"],
+ ["theme37-25", "Tomb Raider · Festival of Lights", "#4a5c2f", "#6e3830", "#f2d4c7"],
+ ["theme37-26", "Tomb Raider · Moonlit Descent", "#352f5c", "#306e66", "#c7f0f2"],
+ ["theme37-27", "Tomb Raider · Jaguar Canopy", "#2f375c", "#306e52", "#c7f2e7"],
+ ["theme37-28", "Cult of the Lamb · Stained Glass Ritual", "#5b5c2f", "#6e3040", "#f2c7c9"],
+ ["theme37-29", "Cult of the Lamb · Crimson Altar", "#5c422f", "#6e3065", "#f2c7e4"],
+ ["theme37-30", "Cult of the Lamb · Blue Anchordeep", "#2f335c", "#306e57", "#c7f2ea"],
+ ["theme37-31", "Silent Hill · Empty Main Street", "#505c2f", "#6e3031", "#f2cec7"],
+ ["theme37-32", "Silent Hill · James in the Dark", "#515c2f", "#6e3032", "#f2cdc7"],
+ ["theme37-33", "Silent Hill · The Red Pyramid", "#435c2f", "#6e4130", "#f2dbc7"],
+ ["theme37-34", "The Elder Scrolls · Skyrim: Ember Tundra", "#525c2f", "#6e3034", "#f2ccc7"],
+ ["theme37-35", "The Elder Scrolls · Skyrim: The Pine Road", "#465c2f", "#6e3e30", "#f2d8c7"],
+ ["theme37-36", "The Elder Scrolls · Skyrim: Riverwood", "#3a5c2f", "#6e4d30", "#f2e3c7"],
+ ["theme37-37", "Metroid · Temple Run", "#445c2f", "#6e4030", "#f2dac7"],
+ ["theme37-38", "Metroid · Psychic Charge", "#432f5c", "#30636e", "#c7e3f2"],
+ ["theme37-39", "Metroid · Beyond the Canopy", "#475c2f", "#6e3b30", "#f2d7c7"],
+ ["theme37-40", "Super Mario · Bowser’s Carnival", "#2f5c58", "#466e30", "#cef2c7"],
+ ["theme37-41", "Super Mario · Brothers in the Spotlight", "#442f5c", "#30616e", "#c7e1f2"],
+ ["theme37-42", "Super Mario · Blossom Island", "#445c2f", "#6e3f30", "#f2d9c7"],
+ ["theme37-43", "The Legend of Zelda · Against the Construct", "#495c2f", "#6e3930", "#f2d5c7"],
+ ["theme37-44", "The Legend of Zelda · Light in the Depths", "#2f3d5c", "#306e4a", "#c7f2e1"],
+ ["theme37-45", "The Legend of Zelda · The Deep Descent", "#465c2f", "#6e3d30", "#f2d8c7"],
+ ["theme37-46", "Grand Theft Auto · The Robbery", "#542f5c", "#304c6e", "#c7d2f2"],
+ ["theme37-47", "Grand Theft Auto · Sunset Getaway", "#5c3e2f", "#6e306b", "#f2c7e8"],
+ ["theme37-48", "Grand Theft Auto · Jack of Hearts", "#3c2f5c", "#306d6e", "#c7eaf2"],
+ ["theme37-49", "Grand Theft Auto · Ambrosia Postcard", "#565c2f", "#6e3039", "#f2c8c7"],
+ ["theme37-50", "Need for Speed · M3 GTR: Neon Garage", "#422f5c", "#30646e", "#c7e4f2"],
+ ["theme37-51", "Need for Speed · M3 GTR: Crimson Workshop", "#522f5c", "#304e6e", "#c7d4f2"],
+ ["theme37-52", "Need for Speed · M3 GTR: Overhead Lights", "#3b2f5c", "#306e6d", "#c7ebf2"],
+ ["theme37-53", "Xbox · Xbox Nexus", "#2f5c45", "#616e30", "#e1f2c7"],
+ ["theme37-54", "Studio Ghibli · Blue Hollow", "#352f5c", "#306e64", "#c7f1f2"],
+ ["theme37-55", "Studio Ghibli · Skyfire", "#5c582f", "#6e3046", "#f2c7ce"],
+ ["theme37-56", "Studio Ghibli · Catbus at Night", "#495c2f", "#6e3930", "#f2d5c7"],
+ ["theme37-57", "Studio Ghibli · Picnic Under the Trees", "#2f385c", "#306e50", "#c7f2e5"],
+ ["theme37-58", "Studio Ghibli · A Parcel for Kiki", "#525c2f", "#6e3035", "#f2ccc7"],
+ ["theme37-59", "Studio Ghibli · Seaplane Grandstand", "#312f5c", "#306e5f", "#c7f2f0"],
+ ["theme37-60", "Studio Ghibli · Forest of the Kodama", "#2f365c", "#306e52", "#c7f2e7"],
+ ["theme37-61", "Studio Ghibli · San and Moro", "#5c5a2f", "#6e3044", "#f2c7cc"],
+ ["theme37-62", "Studio Ghibli · No-Face’s Feast", "#585c2f", "#6e303c", "#f2c7c7"],
+ ["theme37-63", "Studio Ghibli · Chihiro and Haku", "#5c5c2f", "#6e3041", "#f2c7cb"],
+ ["theme37-64", "Studio Ghibli · Sophie and the Burning City", "#5c5a2f", "#6e3043", "#f2c7cc"],
+ ["theme37-65", "Studio Ghibli · The Golden Reef", "#302f5c", "#306e5f", "#c7f2f0"],
+ ["theme37-66", "Studio Ghibli · Moon Over the Sea", "#502f5c", "#30526e", "#c7d6f2"],
+ ["theme37-67", "Studio Ghibli · Moonlit Arches", "#382f5c", "#306e69", "#c7eef2"],
+ ["theme37-68", "Studio Ghibli · Marnie’s Sitting Room", "#312f5c", "#306e5f", "#c7f2f0"],
+ ["theme37-69", "Studio Ghibli · Lightning Over the Tower", "#5c2f4e", "#33306e", "#d0c7f2"],
+ ["theme37-70", "Studio Ghibli · The Bone Canopy", "#2f5c3a", "#6e6c30", "#ebf2c7"],
+ ["theme37-71", "PlayStation · The Last of Us: Overgrown Trail", "#2f5c3a", "#6e6c30", "#ebf2c7"],
+ ["theme37-72", "PlayStation · The Last of Us: Ellie in Blue", "#3d2f5c", "#306b6e", "#c7e8f2"],
+ ["theme37-73", "PlayStation · Ghost of Tsushima: Ink and Steel", "#5c532f", "#6e304e", "#f2c7d4"],
+ ["theme37-74", "Pokémon · Pokémon XD: Shadow Lugia", "#5c2f53", "#30356e", "#cbc7f2"],
+ ["theme37-75", "Pokémon · Pokémon XD: Violet Silhouette", "#552f5c", "#304b6e", "#c7d2f2"],
+ ["theme37-76", "Bloodborne · The Wheel Hunter", "#3c2f5c", "#306d6e", "#c7e9f2"],
+ ["theme37-77", "Blade Runner · Officer K in Neon", "#5c352f", "#65306e", "#f2c7f0"],
+ ["theme37-78", "Blade Runner · Chadeisson Skyline", "#382f5c", "#306e69", "#c7eef2"],
+ ["theme37-79", "Bloodborne · Yharnam at Daybreak", "#485c2f", "#6e3a30", "#f2d6c7"],
+ ["theme37-80", "Minecraft · Blockworld Wilderness", "#412f5c", "#30666e", "#c7e4f2"]
+);
 modes.push(...morePalettes);
 const WORK_GLYPHS=Object.freeze({
  server:['Server','M5 5h14v6H5zm0 8h14v6H5zM8 8h.01m0 8h.01m4-8h5m-5 8h5'],
@@ -279,13 +361,26 @@ $('#setup').onclick=()=>openSettings(active==='work'?'work':active);
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
 $('#theme').onclick=()=>{
  const panel=$('#palettes');
- panel.replaceChildren(...modes.map(([id,name,...colors])=>{
+ const picker=$('#picker');
+ let search=picker.querySelector('#paletteSearch');
+ if(!search){
+  search=node('input');search.id='paletteSearch';search.type='search';search.placeholder='Find a palette';
+  search.setAttribute('aria-label','Find a palette');
+  panel.before(search);
+ }
+ function drawPalettes(){
+ const q=search.value.trim().normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase();
+ const matches=modes.filter(([,name])=>name.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().includes(q));
+ if(!matches.length){panel.replaceChildren(node('p','No matching palettes.'));return;}
+ panel.replaceChildren(...matches.map(([id,name,...colors])=>{
   const b=btn(name,()=>{profile.settings.theme=id;store();setTheme();$('#picker').close()});
   b.setAttribute('aria-pressed',String(document.body.dataset.theme===id));
   const swatch=node('i');swatch.style.background='linear-gradient(90deg,'+colors.map((x,i)=>x+' '+(i*33.333)+'% '+((i+1)*33.333)+'%').join(',')+')';
   b.append(swatch);return b;
  }));
- $('#picker').showModal();
+ }
+ search.oninput=drawPalettes;search.value='';drawPalettes();
+ picker.showModal();
 };
 $('#connect').onclick=()=>{
  const links=P.BUILTIN.watch.map(([,name,url])=>{const a=node('a',name);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a});

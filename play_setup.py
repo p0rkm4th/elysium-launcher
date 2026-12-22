@@ -71,6 +71,7 @@ def linux(root, app, report):
     if not flatpak:
         report("Install Flatpak with your Linux package manager, then retry.")
         return
+    report("Checking your user Flathub connection…")
     remote = "elysium-flathub"
     if run([flatpak, "remote-add", "--user", "--if-not-exists", remote, "https://flathub.org/repo/flathub.flatpakrepo"], timeout=45):
         report("Could not connect to Flathub. No Play package was changed.")
@@ -86,11 +87,13 @@ def linux(root, app, report):
         ref = f"app/{app_id}//stable"
         report(f"{label}: checking…")
         if run([flatpak,"info","--user",ref], timeout=15) == 0:
+            report(f"{label}: installing available updates…")
             result = run([flatpak,"update","--user","--noninteractive","-y",ref])
         elif run([flatpak,"info","--system",ref], timeout=15) == 0:
             report(f"{label}: system installation kept; update it with your system package manager.")
             continue
         else:
+            report(f"{label}: downloading and installing…")
             result = run([flatpak,"install","--user","--noninteractive","-y",remote,ref])
         report(f"{label}: " + ("ready" if not result else "not installed or updated; check Flathub."))
     linux_links(root, app)
