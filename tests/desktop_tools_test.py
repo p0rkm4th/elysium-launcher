@@ -1,4 +1,5 @@
 import io
+import os
 import json
 from pathlib import Path
 import struct
@@ -21,6 +22,7 @@ class Desktop(TestCase):
         self.assertEqual(struct.unpack("<BBBBHHII",ice[6:22])[:2],(48,48))
 
     def test_linux_command_is_detached_and_does_not_overwrite(self):
+        if os.name=="nt":self.skipTest("Linux shell command.")
         with tempfile.TemporaryDirectory() as t,patch.object(Path,"home",return_value=Path(t)):
             app=Path(t)/"a folder"
             d.linux_shortcut(app)

@@ -69,8 +69,108 @@ function updateFavicon(){
 if(document.body){
  updateFavicon();
  new MutationObserver(updateFavicon).observe(document.body,{attributes:true,attributeFilter:['data-theme']});
+ document.addEventListener("elysium:workshop-palette",updateFavicon);
 }
-window.ElysiumGlance={colors,getLayers,actors};
+// Adaptive city motion measures the frames the launcher already draws. No
+// speculative animation benchmark, RAF chain, polling, or persisted score.
+// Manual quality and OS reduced-motion are never overridden.
+function createElysiumMotionBudget(now=()=>performance.now()){
+ const scenes=new Map(),reset=scene=>scenes.delete(scene);
+ function start(scene,requested){
+  if(requested!=='adaptive'){reset(scene);return null}
+  const began=now();let state=scenes.get(scene);
+  // Do not interpret a previously suspended/hidden preview as a slow device.
+  if(!state||began-state.started>Math.max(4000,4*(state.delay||166))){
+   state={tier:'adaptive',started:began,deadline:null,warm:3,bad:[],good:0,changed:began,retry:12000,delay:166};
+   scenes.set(scene,state);
+  }
+  const lateness=state.deadline===null?0:began-state.deadline;
+  state.started=began;
+  return {scene,state,began,lateness,regular:state.deadline!==null&&lateness>=-35,tier:state.tier};
+ }
+ function finish(sample,scheduledDelay){
+  if(!sample||scenes.get(sample.scene)!==sample.state)return null;
+  if(!Number.isFinite(scheduledDelay)||scheduledDelay<1)return sample.tier;
+  const state=sample.state,end=now(),cost=Math.max(0,end-sample.began);
+  state.delay=scheduledDelay;state.deadline=end+scheduledDelay;
+  // Initial decode/recolor work and intentionally early resize/repaint frames
+  // do not represent steady-state cadence. The next real timer still samples.
+  if(!sample.regular)return state.tier;
+  if(state.warm>0){state.warm--;return state.tier}
+  const late=Math.max(0,sample.lateness);
+  const slow=cost>10||late>45, healthy=cost<6&&late<20;
+  state.cost=cost;state.late=late;
+  if(state.tier==='adaptive'){
+   state.bad.push(slow);if(state.bad.length>6)state.bad.shift();
+   if(state.bad.length>=5&&state.bad.filter(Boolean).length>=4){
+    if(state.hasRecovered&&end-state.changed<8000)state.retry=Math.min(60000,state.retry*2);
+    state.tier='low';state.changed=end;state.bad=[];state.good=0;
+   }else if(end-state.changed>60000){state.retry=12000;state.hasRecovered=false}
+  }else{
+   state.good=healthy?state.good+1:0;
+   // Long healthy streak + time hysteresis avoid bouncing between modes.
+   if(state.good>=18&&end-state.changed>=state.retry){
+    state.tier='adaptive';state.changed=end;state.bad=[];state.good=0;state.hasRecovered=true;state.warm=1;
+   }
+  }
+  return state.tier;
+ }
+ function inspect(scene){
+  const s=scenes.get(scene);
+  return s?{tier:s.tier,cost:s.cost??null,late:s.late??null,retry:s.retry}:null;
+ }
+ return {start,finish,reset,inspect};
+}
+
+// The legacy personal renderer calls getLayers once per visible city draw.
+// Sample that real boundary; its existing sky animation independently adapts
+// its own FPS from draw cost/deadline misses. Only temporarily change the
+// legacy runtime effects attribute while the city is active. The saved
+// personal preference remains Adaptive, including when the preview closes.
+function installPersonalCityBudget(){
+ const saver=document.querySelector('#screen'),glance=saver?.querySelector('.glance18');
+ if(!document.querySelector('#adminSettings')||!saver||!glance)return;
+ const api=window.ElysiumGlance,budget=api.motionBudget,scene='private-city';
+ const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+ let runtimeLow=false;
+ const requested=()=>typeof prefs==='undefined'?'':prefs.effects;
+ const active=()=>!document.hidden&&!saver.hidden&&!glance.hidden&&!reduce.matches&&requested()==='adaptive';
+ const restore=()=>{
+  budget.reset(scene);
+  if(!runtimeLow)return;
+  runtimeLow=false;
+  if(requested()==='adaptive'&&document.body.dataset.effects==='low')document.body.dataset.effects='adaptive';
+ };
+ const setTier=tier=>{
+  if(tier==='low'){
+   if(!runtimeLow&&document.body.dataset.effects==='adaptive'){runtimeLow=true;document.body.dataset.effects='low'}
+  }else if(tier==='adaptive'&&runtimeLow){
+   runtimeLow=false;
+   if(requested()==='adaptive'&&document.body.dataset.effects==='low')document.body.dataset.effects='adaptive';
+  }
+ };
+ const original=api.getLayers;
+ api.getLayers=function(...args){
+  if(!active()){if(runtimeLow)restore();return original.apply(this,args)}
+  const delay=document.body.dataset.effects==='low'?500:166;
+  const sample=budget.start(scene,'adaptive'),layers=original.apply(this,args);
+  if(layers.length)queueMicrotask(()=>{
+   if(!active()){restore();return}
+   setTier(budget.finish(sample,delay));
+  });
+  return layers;
+ };
+ const changed=()=>{if(!active())restore()};
+ const observe=new MutationObserver(changed);
+ observe.observe(saver,{attributes:true,attributeFilter:['hidden']});
+ observe.observe(glance,{attributes:true,attributeFilter:['hidden']});
+ observe.observe(document.body,{attributes:true,attributeFilter:['data-effects']});
+ document.addEventListener('visibilitychange',changed);
+ reduce.addEventListener('change',changed);
+}
+
+window.ElysiumGlance={colors,getLayers,actors,motionBudget:createElysiumMotionBudget()};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installPersonalCityBudget,{once:true});else installPersonalCityBudget();
 
 /* Surface textures only: no reads from the network, no animated overlays, no layout changes. */
 function attachSurfaceTextures(){
@@ -87,7 +187,165 @@ function attachSurfaceTextures(){
   ['oxygen','Oxygen Graphite','Soft graphite contours and a narrow silver keyline.','radial-gradient(ellipse at 50% 0%,#929cab6b,transparent 60%),linear-gradient(#424b53,#202831)'],
   ['ambiance','Amber Ambiance','Warm charcoal with copper edges and restrained highlights.','linear-gradient(180deg,#795143 0 7%,#423633 8% 52%,#282529 53%,#393035)'],
  ];
+ // Original nine-slice vector artwork inspired by the 20 handheld
+ // dialogue-frame choices. No screenshot, sprite rip or large texture.
+ const handheld=[
+ ['Graphite Bevel','#34343f','#afb4c1','#696c82','#eff0f3','bevel'],
+ ['Monochrome Keyline','#161d22','#f0f3f4','#859096','#ffffff','keyline'],
+ ['Copper Pinstripe','#354964','#f4a18f','#6a9fd8','#f8d4bf','stripe'],
+ ['Steel Brackets','#304853','#b5c7c8','#607e87','#e5ebeb','bracket'],
+ ['Primary Circuit','#204d99','#f6d340','#3aba68','#fb6a50','primary'],
+ ['Moss Steel','#273c42','#a7bab4','#55796d','#dce9df','rib'],
+ ['Terracotta Mosaic','#743732','#eaa497','#bc6259','#ffdfbf','mosaic'],
+ ['Bronze Royal','#34332e','#c79a55','#5c6395','#f8d9a0','jewel'],
+ ['Frost Scallop','#4e82a2','#c8edff','#76b8df','#ffffff','scallop'],
+ ['Copper Studs','#6e4529','#c9a453','#ad7044','#f9d99b','stud'],
+ ['Lilac Stars','#7b71a7','#e7cbff','#b28ae5','#fff1fd','star'],
+ ['Obsidian Circuit','#222922','#d3a34e','#7c9a4e','#f0d87a','circuit'],
+ ['Cobalt Chrome','#344d8e','#9dc8f2','#547fc4','#d7edff','chrome'],
+ ['Sandstone Lace','#8c713d','#f3dba2','#c8a96b','#fff4d3','lace'],
+ ['Pearl Ribbon','#9181a4','#f7e7f4','#d8a5ce','#ffffff','ribbon'],
+ ['Arcade Corners','#36354b','#f8d967','#4a7bb9','#e86a54','arcade'],
+ ['Granite Zigzag','#454849','#c7cbcb','#858b8e','#f2f3f4','zigzag'],
+ ['Golden Tiles','#8f721c','#fbe16a','#d9b52c','#fff6bb','tiles'],
+ ['Verdant Weave','#3c6a3a','#c8e8a0','#79a754','#edffd5','weave'],
+ ['Crimson Stitch','#923f4a','#f9c4c7','#cc7183','#fff0df','stitch'],
+ ];
+ function frameImage(colors,kind){
+  const [outer,light,accent,bright]=colors;
+  if(['hud','ctos','dedsec'].includes(kind)){
+   // Thin technical edge, angular notches, open centre; no fake readouts.
+   let svg='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" shape-rendering="crispEdges">';
+   svg+='<path d="M0 8V3L3 0H8M16 0h5l3 3v5M24 16v5l-3 3h-5M8 24H3l-3-3v-5M8 1h8m7 7v8m-7 7H8m-7-7V8" fill="none" stroke="'+light+'" stroke-width="2"/>';
+   svg+='<path d="M3 7V4l1-1h4M16 3h4l1 1v3M21 17v3l-1 1h-4M8 21H4l-1-1v-3" fill="none" stroke="'+accent+'" stroke-width="1"/>';
+   if(kind==='ctos')svg+='<path d="M9 3h2m3 0h1M21 9v2m0 3v1M15 21h-2m-2 0h-2M3 15v-2m0-2v-2" stroke="'+bright+'" fill="none"/>';
+   else if(kind==='dedsec')svg+='<path d="M8 0l2 4h2l-2-4m6 24l-2-4h-2l2 4M0 8l4 2v2l-4-2m24 6l-4-2v-2l4 2" fill="'+bright+'"/>';
+   else svg+='<path d="M8 2h3l2 2h3M22 8v3l-2 2v3M16 22h-3l-2-2H8M2 16v-3l2-2V8" fill="none" stroke="'+bright+'"/>';
+   return 'url("data:image/svg+xml,'+encodeURIComponent(svg+'</svg>')+'")';
+  }
+  const r=(x,y,w,h,fill)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+fill+'"/>';
+  let svg='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" shape-rendering="crispEdges">';
+  svg+=r(0,0,24,24,outer)+r(1,1,22,22,light)+r(2,2,20,20,accent)+r(5,5,14,14,bright)+r(7,7,10,10,outer);
+  // Each eight-pixel edge tile repeats without stretching the corner.
+  for(let x=8;x<16;x++){
+   const i=x-8;let c=accent,h=1,y=3;
+   switch(kind){
+    case 'bevel':c=i%2?accent:light;y=3;h=2;break;
+    case 'keyline':c=i%2?outer:bright;y=4;break;
+    case 'stripe':c=i%2?light:bright;y=2;h=4;break;
+    case 'bracket':c=i%4<2?outer:bright;y=3;h=2;break;
+    case 'primary':c=[light,accent,bright,outer][i%4];h=3;break;
+    case 'rib':c=i%2?outer:light;y=2;h=4;break;
+    case 'mosaic':c=i%4<2?bright:outer;y=i%2?2:4;h=2;break;
+    case 'jewel':c=i%4===0?bright:outer;y=i%4===0?2:4;h=2;break;
+    case 'scallop':c=bright;y=2+Math.abs(i%4-2);h=2;break;
+    case 'stud':c=i%4<2?bright:outer;y=3;h=i%4===0?3:1;break;
+    case 'star':c=bright;y=i%4===2?2:4;h=i%4===2?3:1;break;
+    case 'circuit':c=i%4<2?light:accent;y=i%4<2?2:4;h=2;break;
+    case 'chrome':c=i%2?light:bright;y=2;h=3;break;
+    case 'lace':c=i%2?bright:accent;y=2+i%2;h=3;break;
+    case 'ribbon':c=i%4<2?bright:light;y=i%4<2?2:4;h=2;break;
+    case 'arcade':c=i%4<2?light:accent;y=3;h=2;break;
+    case 'zigzag':c=i%2?outer:bright;y=2+Math.abs(i%4-2);h=2;break;
+    case 'tiles':c=i%2?light:bright;y=2;h=4;break;
+    case 'weave':c=i%2?light:outer;y=2+i%2;h=3;break;
+    case 'stitch':c=i%2?bright:outer;y=3;h=2;break;
+   }
+   svg+=r(x,y,1,h,c)+r(x,24-y-h,1,h,c)+r(y,x,h,1,c)+r(24-y-h,x,h,1,c);
+  }
+  function corner(x,y){
+   let out=r(x,y,8,8,outer)+r(x+1,y+1,6,6,light)+r(x+2,y+2,4,4,accent);
+   if(['jewel','stud','primary','chrome','arcade'].includes(kind))out+=r(x+3,y+3,2,2,bright)+r(x+2,y+3,1,2,outer);
+   else if(['star','scallop','lace','ribbon'].includes(kind))out+=r(x+3,y+1,2,6,bright)+r(x+1,y+3,6,2,bright);
+   else if(['mosaic','weave','tiles','zigzag','stitch'].includes(kind))out+=r(x+2,y+2,2,2,bright)+r(x+4,y+4,2,2,bright);
+   else out+=r(x+2,y+2,4,1,bright)+r(x+2,y+3,1,3,bright)+r(x+5,y+3,1,3,outer);
+   return out;
+  }
+  for(const [x,y] of [[0,0],[16,0],[0,16],[16,16]])svg+=corner(x,y);
+  return 'url("data:image/svg+xml,'+encodeURIComponent(svg+'</svg>')+'")';
+ }
+ for(const [i,h] of handheld.entries()){
+  const [title,...rest]=h,kind=rest.pop(),colors=rest;
+  styles.push(['handheld-'+(i+1),'Handheld '+String(i+1).padStart(2,'0')+' · '+title,
+    'Pixel dialogue frame · '+title.toLowerCase()+'.','linear-gradient(140deg,#384052,#111824)','handheld',[colors,kind],colors[1]]);
+ }
+ // Independent player skin recreations with unique casing and bevels.
+ const decks=[
+ ['classic','Classic Phosphor','Black rack, green phosphor and silver bevel.','#9fd574','#748196','repeating-linear-gradient(0deg,#91c9870c 0 1px,transparent 1px 4px),linear-gradient(180deg,#4b5061 0 6%,#272d39 7% 48%,#13181e 49% 88%,#343c49 89%)','2px'],
+ ['classified','Classified Blue','Blue LCD glass framed by convex silver trim.','#bce3ff','#859fc3','linear-gradient(180deg,#c4d5e5 0 4%,#536a8e 5% 10%,#2a4269 11% 48%,#182b4a 49% 92%,#8da7cc 93%)','9px'],
+ ['radiance','Radiance Alloy','Satin metal, ice LCD blue and milled side rails.','#c5edff','#b9d0dd','repeating-linear-gradient(0deg,#ffffff17 0 1px,transparent 1px 3px),linear-gradient(135deg,#94a6b5,#304459 24%,#637e92 51%,#1c3142 80%,#708da3)','11px'],
+ ['orange','Orange Deck','Anodized orange chassis and smoked charcoal.','#ffbc6b','#ef8c22','linear-gradient(180deg,#ffbc65 0 5%,#a34912 6% 13%,#52290f 14% 47%,#1d1920 48% 87%,#cf6b17 88%)','5px'],
+ ['matrix','Acid Matrix','Black panels, luminous green circuit traces.','#a4ee42','#78b831','repeating-linear-gradient(90deg,#85e14317 0 1px,transparent 1px 8px),linear-gradient(180deg,#38582e 0 5%,#202d1c 6% 46%,#101910 47% 92%,#385b26 93%)','4px'],
+ ['bio','Biomech Bronze','Alien copper ribs, antiqued brass and black seams.','#dbb280','#ab7854','repeating-linear-gradient(90deg,#c3957519 0 2px,#0002 2px 5px,transparent 5px 9px),radial-gradient(ellipse at 20% 0,#91644380,transparent 58%),linear-gradient(#5c412f,#211917 52%,#392b24)','11px'],
+ ['cyber','Cyber Aqua','Dark emerald plating and luminous cyan channels.','#90ffea','#4eab9f','repeating-linear-gradient(90deg,transparent 0 13px,#4cdac623 13px 15px,transparent 15px 20px),linear-gradient(180deg,#3a8279,#173e40 45%,#10252c 46%,#28605e)','9px'],
+ ['violet','Violet Circuit','Ultraviolet chrome, fuchsia casing, cool CRT glow.','#f4b5ff','#b760d6','linear-gradient(90deg,#8a54b4 0 3px,transparent 3px calc(100% - 3px),#374d96 calc(100% - 3px)),linear-gradient(#713775,#31223f 47%,#12192b 48%,#514072)','8px'],
+ ['forces','Midnight Forces','Dark blue rack, indigo rails and subtle grooves.','#a7c2f2','#586f9c','repeating-linear-gradient(0deg,#7887c419 0 1px,transparent 1px 5px),linear-gradient(#44567c,#202b45 44%,#111726 45%,#2d3a62)','5px'],
+ ['gold','Gold LCD Rack','Amber instrument glass and champagne brackets.','#f0d990','#c3a46b','linear-gradient(180deg,#9b8b67 0 5%,#645744 6% 13%,#493f2c 14% 48%,#1c1c1a 49% 89%,#87734f 90%)','3px'],
+ ['retro98','Retro 98','Square raised grey controls and blue-black backing.','#d2e5f3','#9caeb8','linear-gradient(180deg,#aab9c2 0 4%,#64717b 5% 11%,#303e48 12% 46%,#16232e 47% 94%,#748791 95%)','2px'],
+ ['void','Noir Minimal Player','Graphite player casing and faint blue LEDs.','#91cafa','#44505f','linear-gradient(180deg,#353d49 0 3%,#232932 4% 50%,#171b22 51% 96%,#313945 97%)','5px'],
+ ];
+ for(const [id,title,note,accent,edge,face,radius] of decks)styles.push(['player-'+id,title,note,face,'player',null,edge,accent,radius]);
+ // Desktop and console heritage: original adaptations of recognizable
+ // material cues rather than actual screenshots, logos or original skins.
+ const heritage=[
+ ['e16','Enlightenment DR16 · Black Chrome','Dark sculpted chrome, metallic title bars.','#d2e0ed','#91a8b5','linear-gradient(180deg,#aaaeb4 0 3%,#3c434b 4% 11%,#141a21 12% 46%,#070c12 47% 90%,#6e7a83 91%)','5px'],
+ ['e17','Enlightenment DR17 · Slate','Sculpted graphite, cool glass, silver rails.','#bcecff','#738b9d','radial-gradient(ellipse at 50% 0,#bcddec60,transparent 60%),linear-gradient(#414e5e,#172533 49%,#101923 51%,#365164)','11px'],
+ ['moksha','Moksha · Green Shelf','Emerald tinted shelves and lightweight metallic edges.','#b8ebb0','#77a77a','linear-gradient(180deg,#77a77a70 0 5%,#294a39 6% 47%,#152c24 49%,#345844)','9px'],
+ ['windowmaker','Window Maker · NeXT','Square three-dimensional dock tiles and dark keys.','#f0ece3','#b8b7b0','linear-gradient(180deg,#9b9b93 0 4%,#666d73 5% 9%,#42474d 10% 50%,#262c31 51% 95%,#141a20 96%)','0px'],
+ ['afterstep','AfterStep · Navy Wharf','NeXT-like dark navy with steel-blue framed shelves.','#b9d8ff','#8aa3c7','linear-gradient(90deg,#a7b7c9 0 2px,transparent 2px calc(100% - 2px),#35496a calc(100% - 2px)),linear-gradient(#6b82a1,#293c61 43%,#17243d 45%,#2d4566)','3px'],
+ ['fvwm','FVWM · Raised Vector','Teal, plum and pronounced inset vector borders.','#c7e9df','#7f969f','linear-gradient(180deg,#a4b3b9 0 4%,#425d61 5% 12%,#334d4b 13% 50%,#272838 51% 94%,#464660 95%)','1px'],
+ ['fvwm-mech','FVWM · Mech','Dense multi-panel machined trim and bronze accents.','#e3c39b','#9a806b','repeating-linear-gradient(90deg,#d4af791a 0 2px,transparent 2px 12px),linear-gradient(#73695d,#383c42 45%,#171d26 46%,#52565c)','3px'],
+ ['fluxbox','Fluxbox · Dark Slit','Restrained charcoal toolbar with a narrow blue keyline.','#8ec4ff','#57718e','linear-gradient(180deg,#485c73 0 3%,#242f3d 4% 54%,#1a222d 55% 96%,#3f4b60 97%)','1px'],
+ ['cde','CDE · Solaris Stone','Muted violet and stone-beveled Unix control panels.','#e4d9bd','#a79aab','linear-gradient(180deg,#bdb4c8 0 4%,#746e86 5% 11%,#4d465e 12% 49%,#30303c 50% 92%,#887d87 93%)','0px'],
+ ['rox','ROX · RISC OS','Chamfered warm grey, colorful utility edges.','#ffe1b3','#a19782','linear-gradient(180deg,#c2b5a2 0 5%,#6f6b62 6% 9%,#4c4943 10% 47%,#292e34 48% 95%,#a46b47 96%)','2px'],
+ ['keramik','Trinity · Keramik','Early KDE-style rounded metallic blue highlights.','#d9f4ff','#a9c5e2','linear-gradient(180deg,#f5fcff8f 0 7%,#91b3d074 8% 24%,#4d6f98 25% 47%,#253e60 49% 88%,#6590c0 94%)','13px'],
+ ['plastik','Trinity · Plastik','Clean icy contours, understated raised controls.','#b5def7','#9db2c7','linear-gradient(180deg,#a1b6cb 0 5%,#637f9c 6% 47%,#32485d 49% 96%,#90a9bb 97%)','5px'],
+ ['clearlooks','GNOME 2 · Clearlooks','Soft blue-grey gradients and simple rounded edges.','#c5e6ff','#88a8c4','linear-gradient(180deg,#849cb4 0 12%,#526b88 13% 49%,#334b60 51% 100%)','7px'],
+ ['icewm','IceWM · Classic','Compact beveled silver controls and restrained tan keylines.','#e8d9b6','#adac9c','linear-gradient(180deg,#a9aca9 0 4%,#778389 5% 11%,#56616a 12% 49%,#353d43 50% 96%,#54595d 97%)','0px'],
+ ['haiku','BeOS · Gold Tab','Yellow window-tab detail and cool dark-blue controls.','#ffe188','#dabb57','linear-gradient(180deg,#ebc94e 0 6%,#8f7739 7% 11%,#42536a 12% 47%,#233044 49% 98%,#536b80 99%)','3px'],
+ ['irix','IRIX · Indigo Magic','Indigo industrial workstations, slate and lilac rails.','#c4c2ff','#7b83ad','linear-gradient(180deg,#8e94bd 0 5%,#5d6385 6% 11%,#394068 12% 47%,#242940 49% 95%,#6b7194 96%)','2px'],
+ ['amiga','Amiga · Workbench','Bold blue and orange, solid pixel bevels.','#ffbf77','#b57950','linear-gradient(180deg,#ffae5e 0 4%,#97582c 5% 10%,#315184 11% 50%,#172a4e 51% 94%,#657fae 95%)','0px'],
+ ['warp','OS/2 · Warp','Blue-grey engineering panels and warm red status trim.','#ffd9c9','#8f9fb1','linear-gradient(180deg,#aab6c4 0 4%,#68798f 5% 13%,#38485c 14% 48%,#202e40 49% 93%,#9b514b 94%)','2px'],
+ ];
+ for(const [id,title,note,accent,edge,face,radius] of heritage)styles.push(['desktop-'+id,title,note,face,'desktop',null,edge,accent,radius]);
+ const consoles=[
+ ['cube','GameCube · Violet System','Purple translucent console plastic and chrome edges.','#dcd1ff','#9b86e6','radial-gradient(ellipse at 25% 0,#b8a6ff7d,transparent 55%),linear-gradient(#57428b,#302456 48%,#1c1937 49%,#483772)','12px'],
+ ['dream','Dreamcast · Orange Spiral','Clean graphite, warm orange and frosted white accents.','#ffd2aa','#e39156','linear-gradient(180deg,#e9ddd2 0 5%,#8f8884 6% 12%,#414249 13% 47%,#272b34 49% 92%,#d1864e 93%)','8px'],
+ ['ps2','PS2 · Memory Crystal','Deep midnight glass with luminous blue columns.','#86bcff','#567dc4','repeating-linear-gradient(90deg,transparent 0 18px,#4a7fd925 18px 20px,transparent 20px 28px),linear-gradient(#2e4a80,#111d3b 49%,#070f22 50%,#273d66)','7px'],
+ ['xmb','PSP / PS3 · Wave Glass','Silvery floating glass and dark translucent gradient.','#e0ecf9','#b3c5d6','linear-gradient(155deg,#e6f5ff6b,transparent 53%),linear-gradient(#526477,#273442 48%,#121d2c 49%,#405367)','20px'],
+ ['xbox','Xbox · Emerald Reactor','Lime-green energy details and black alloy.','#c1f56f','#739d3e','radial-gradient(ellipse at 30% 0,#91db634f,transparent 66%),linear-gradient(#43623d,#233421 45%,#101c16 47%,#2f4b2e)','11px'],
+ ['blades','Xbox 360 · Metallic Blades','Brushed silver edged with electric lime.','#caf272','#9ab468','repeating-linear-gradient(0deg,#e9f1ef12 0 1px,transparent 1px 3px),linear-gradient(#a3b0ae70,#53655d 38%,#293b32 46%,#1e2c27 49%,#6f8c53)','8px'],
+ ['saturn','Sega Saturn · Star Command','Blue steel, glossy black, and fine silver trim.','#c1d7ff','#7594c7','linear-gradient(180deg,#a1b6dc 0 4%,#465e8b 5% 14%,#293a64 15% 48%,#141d33 49% 91%,#576f9f 92%)','5px'],
+ ['wii','Wii · Porcelain Blue','Soft white edge, rounded blue interface glass.','#d6faff','#b0e2ef','linear-gradient(180deg,#edfaff91 0 5%,#78bdd35c 6% 18%,#416f88 19% 48%,#244052 49% 92%,#9ed8ea 93%)','16px'],
+ ['vita','Vita · Aqua Bubbles','Aqua capsules and polished deep ocean surfaces.','#b9fbef','#72c9d5','radial-gradient(ellipse at 50% -20%,#b9fff8a0,transparent 60%),linear-gradient(#449da2,#225d77 48%,#14394e 50%,#43899f)','24px'],
+ ['switch','Switch · Graphic Charcoal','Clean dark planes with vivid vermilion accent.','#ffb8b4','#e26762','linear-gradient(90deg,#df625d 0 3px,transparent 3px),linear-gradient(#3b414a,#232831 48%,#181c24 49%,#303943)','9px'],
+ ];
+ for(const [id,title,note,accent,edge,face,radius] of consoles)styles.push(['console-'+id,title,note,face,'console',null,edge,accent,radius]);
+ // Game-menu adaptations: each combines a distinctive menu frame,
+ // typographic treatment and material finish. These are original HUD motifs.
+ const gameskins=[
+ ['emerald','Emerald · Hoenn Menu','GBA-style emerald panels with green-gold frame.',['#354835','#cae6a5','#659660','#f4d986'],'jewel','#c7edaf','linear-gradient(#405c3d,#233c31 50%,#192b29 51%,#36574d)','2px'],
+ ['diamond','Diamond · Sinnoh Blue','DS-era blue dialogue box with cool silver pixel trim.',['#334c79','#c9e2fa','#739acb','#f3fbff'],'chrome','#cce6ff','linear-gradient(#4b6485,#334866 48%,#23374e 50%,#3e5777)','4px'],
+ ['pearl','Pearl · Sinnoh Rose','Soft pink and lavender DS menu frames.',['#6f527a','#f8dcee','#bb8bb7','#ffeff8'],'ribbon','#f9d7ef','linear-gradient(#6d536f,#4a3557 48%,#30283e 50%,#51415f)','5px'],
+ ['platinum','Platinum · Distortion','Charcoal and silver DS frame with coral accents.',['#34384d','#cfd8e4','#828aa2','#e98e75'],'arcade','#ffd1bb','linear-gradient(#626879,#363c4f 48%,#202737 49%,#485065)','3px'],
+ ['ctos','Watch Dogs · ctOS Terminal','White corner tracking marks, graphite surveillance UI.',['#111a22','#cde1e8','#5b8b9c','#94e4f4'],'ctos','#9de8f6','linear-gradient(180deg,#293641,#18232e 48%,#131b25 49%,#253640)','0px'],
+ ['ctos2','Watch Dogs 2 · Network 2.0','Cyan brackets, bold datagrid and electric lime.',['#102938','#74d9ff','#2b8bad','#d6ff73'],'ctos','#aeedf9','repeating-linear-gradient(90deg,transparent 0 15px,#7adbff12 15px 16px),linear-gradient(#26465e,#182c40 48%,#0e2131 49%,#284450)','2px'],
+ ['dedsec','Watch Dogs 2 · DedSec Signal','Graphic monochrome black/white with violet signal cuts.',['#20232b','#f6f2f4','#8b67bb','#ff83b3'],'dedsec','#fff1f8','linear-gradient(155deg,#554564,#26293a 48%,#131722 49%,#3b3349)','0px'],
+ ['legion','Watch Dogs Legion · Red Signal','Thin red warning brackets with black tactical panels.',['#24151a','#ed777b','#a1404b','#fcb7a8'],'dedsec','#ffc5b8','repeating-linear-gradient(90deg,transparent 0 10px,#f26c7414 10px 11px),linear-gradient(#4d292e,#2a1a23 48%,#17121b 49%,#42262e)','1px'],
+ ['cyber-red','Cyberpunk 2077 · Night City HUD','Angular red telemetry frames and cyan status accent.',['#2a161c','#f96a79','#bd3848','#8ce8f6'],'hud','#ffc0c5','linear-gradient(135deg,#422635,#221a28 48%,#111924 49%,#39232e)','1px'],
+ ['netrunner','Cyberpunk · Netrunner','Cyan circuitry, violet data glow and deep blue panels.',['#172c3e','#81edfb','#379ec0','#e2a1fd'],'hud','#b7f4ff','repeating-linear-gradient(90deg,transparent 0 16px,#59cfee13 16px 17px),linear-gradient(#2b4d62,#202d48 48%,#111d32 49%,#463455)','1px'],
+ ['militech','Cyberpunk · Militech Terminal','Yellow industrial interface accents and olive graphite.',['#302e1d','#e4de72','#ae993a','#f7e7a2'],'hud','#fff0a0','linear-gradient(180deg,#605942 0 6%,#3f3b32 8% 48%,#212626 49% 91%,#585136 92%)','1px'],
+ ['night-city','Cyberpunk · Amber After Hours','Amber-red glass, black channels and luminous corner marks.',['#45261d','#ffb86a','#c36241','#ffdf9b'],'hud','#ffd69b','linear-gradient(155deg,#65402a,#39262b 46%,#161b24 49%,#533129)','2px'],
+ ];
+ for(const [id,title,note,colors,kind,tint,face,radius] of gameskins)styles.push(['game-'+id,title,note,face,'game',[colors,kind],colors[1],tint,radius]);
+ const collectionFor=id=>styles.find(row=>row[0]===id)?.[4]||'core';
+ const frames=new Map();
+ function frameFor(id,definition){
+  if(!frames.has(id))frames.set(id,frameImage(...definition));
+  return frames.get(id);
+ }
  const names=new Map(styles.map(row=>[row[0],row[1]]));
+ window.ElysiumSurfaceCatalog=Object.freeze(Object.fromEntries(names));
  let selected='dark-aero';
  try{const saved=localStorage.getItem(key);if(names.has(saved))selected=saved}catch{}
  document.body.dataset.texture37=selected;
@@ -136,39 +394,91 @@ function attachSurfaceTextures(){
  }
  @media(forced-colors:active) { .surfaceGrid37 i{border:1px solid ButtonText} }
  `;
- const css=document.createElement('style');css.id='elySurfacesCSS37';css.textContent=staticCSS;document.head.append(css);
+ const retroCSS=[
+ '.surfaceCollection37{display:flex;align-items:center;gap:.65em;flex-wrap:wrap;margin:.65em 0;font-size:clamp(13px,1.55vmin,17px)}',
+ '.surfaceCollection37 select{max-width:100%;min-height:40px;flex:1 1 auto}',
+ '.surfaceGrid37 i{min-height:38px}',
+ '.surfaceGrid37 button:is([data-collection37="handheld"],[data-collection37="game"]) i{border:6px solid transparent;border-radius:0;min-height:45px;image-rendering:pixelated}',
+ '.surfaceGrid37 button[data-collection37="player"] i{min-height:42px}',
+ '.surfaceGrid37 button[data-surface37]{min-height:0!important;align-content:start!important;text-align:left!important;padding:.55em!important}',
+ '.surfaceGrid37 button[data-surface37] span{color:#f0f6ff!important;letter-spacing:normal!important;text-align:left!important;line-height:1.2!important}',
+ '.surfaceGrid37 button[data-surface37] small{font-size:.79em!important;letter-spacing:normal!important;text-transform:none!important;line-height:1.3!important;color:#c4d4e8!important;text-align:left!important}',
+ 'body .surfaceGrid37 button[data-surface37][aria-pressed="true"]{background:linear-gradient(145deg,#333f53,#1c2c3e)!important;color:#f5fbff!important;border-color:var(--ice,#a9e4f7)!important;outline:2px solid var(--aeroFocus,#b5f0ff)!important;outline-offset:-3px!important}',
+ '.surfaceGrid37 button[data-collection37="handheld"]{min-height:0!important}',
+ '.surfaceGrid37 button[data-collection37="handheld"] span{font-size:.94em!important}',
+ 'body[data-texture37^="handheld-"]{--s37-radius:2px;--s37-face:linear-gradient(145deg,color-mix(in srgb,var(--left,#39465c) 32%,#303544),var(--s37-shade));--s37-inset:inset 0 0 0 3px #05070c55}',
+ 'body[data-retro-frame="on"] :is(main>header>nav,main>footer,dialog,#elyKeyboardNext,.settingsTools40){border-image-source:var(--s37-frame)!important;border-image-slice:8!important;border-image-width:clamp(6px,.55vmin,12px)!important;border-image-repeat:round!important;border-style:solid!important;border-color:var(--s37-edge)!important}',
+ 'body[data-retro-frame="on"] :is(button,input:not([type=checkbox]),select):not([data-surface37]){border-image-source:var(--s37-frame)!important;border-image-slice:8!important;border-image-width:clamp(2px,.3vmin,6px)!important;border-image-repeat:round!important;border-style:solid!important}',
+ 'body[data-retro-frame="on"] :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button):not(.empty26)>:is(span,svg):first-child{border-image-source:var(--s37-frame)!important;border-image-slice:8!important;border-image-width:clamp(4px,.4vmin,9px)!important;border-image-repeat:round!important;border-style:solid!important}',
+ 'body:is([data-texture37^="player-"],[data-texture37^="desktop-"],[data-texture37^="console-"],[data-texture37^="game-"]){--s37-inset:inset 0 2px #ffffff32,inset 0 -2px #000b,inset 1px 0 #ffffff22,inset -1px 0 #000a}',
+ 'body:is([data-texture37^="player-"],[data-texture37^="desktop-"],[data-texture37^="console-"],[data-texture37^="game-"]) :is(main>header>nav,main>footer,dialog,#elyKeyboardNext,.settingsTools40){box-shadow:inset 0 2px #ffffff42,inset 0 -3px #000c,inset 2px 0 #ffffff1c,0 0 0 1px #03070bd8!important;background:linear-gradient(155deg,color-mix(in srgb,var(--s37-edge) 26%,transparent),transparent 58%),color-mix(in srgb,var(--s37-edge) 10%,#101724)!important}',
+ 'body:is([data-texture37^="player-"],[data-texture37^="desktop-"],[data-texture37^="console-"],[data-texture37^="game-"]) button:not([data-surface37])[aria-pressed="true"]{box-shadow:inset 0 1px #ffffff75,inset 0 -2px #03070a99,0 0 0 1px var(--s37-tint)!important}',
+ 'body[data-texture37^="game-"] :is(dialog>header h2,dialog>.head16 h2,dialog>strong,.settingsTools40 h3,#elyKeyboardNext h2){font-family:ui-monospace,SFMono-Regular,Consolas,monospace!important;letter-spacing:.065em!important;color:var(--s37-tint,var(--ice))!important}',
+ '@media(forced-colors:active){body[data-retro-frame="on"] *{border-image-source:none!important}}',
+ ...styles.filter(r=>r[4]).map(r=>{const [id,,,face,group,frame,edge,tint,radius]=r;return group==='handheld'?'body[data-texture37="'+id+'"]{--s37-edge:'+edge+';}':'body[data-texture37="'+id+'"]{--s37-face:'+face+';--s37-edge:'+edge+';--s37-tint:'+tint+';--s37-radius:'+radius+';}';}),
+ ].join('\n');
+ const css=document.createElement('style');css.id='elySurfacesCSS37';css.textContent=staticCSS+retroCSS;document.head.append(css);
  const panels=[];
+ const applyFrame=()=>{
+  const row=styles.find(r=>r[0]===selected);
+  if(row?.[5]){document.body.style.setProperty('--s37-frame',frameFor(row[0],row[5]));document.body.dataset.retroFrame='on'}
+  else{document.body.style.removeProperty('--s37-frame');delete document.body.dataset.retroFrame}
+ };
  const update=()=>{
+  applyFrame();
   for(const panel of panels){
    panel.querySelector('summary').textContent='Texture · '+names.get(selected);
    for(const b of panel.querySelectorAll('[data-surface37]'))b.setAttribute('aria-pressed',String(b.dataset.surface37===selected));
   }
  };
+ function setTexture(id,live){
+  if(!names.has(id))return;
+  try{localStorage.setItem(key,id)}catch{if(live){live.hidden=false;live.textContent='Texture changed for this session. The browser did not save it.'}}
+  selected=id;document.body.dataset.texture37=id;update();
+ }
+ document.addEventListener('elysium:set-texture',e=>{
+  if(typeof e.detail!=='string'||!names.has(e.detail))return;
+  setTexture(e.detail);
+  for(const panel of panels)if(panel.open){
+   const select=panel.querySelector('select[aria-label="Texture collection"]');
+   if(select&&select.value!==collectionFor(selected)){select.value=collectionFor(selected);select.dispatchEvent(new Event('change',{bubbles:true}))}
+  }
+ });
  function make(){
   const detail=document.createElement('details');detail.setAttribute('data-elysurfaces','');
   const summary=document.createElement('summary'), msg=document.createElement('p');
   msg.textContent='Changes the surfaces only. Your palette, wallpaper and layout stay the same.';
+  const groupLabel=document.createElement('label');groupLabel.className='surfaceCollection37';
+  groupLabel.append(document.createTextNode('Collection'));
+  const collection=document.createElement('select');collection.setAttribute('aria-label','Texture collection');
+  for(const [value,label] of [['core','Core · Original surfaces'],['handheld','Handheld · 20 pixel menu frames'],['player','Player · 12 vintage Winamp-inspired skins'],['desktop','Desktop heritage · 18 finishes'],['console','Console heritage · 10 finishes'],['game','Game interfaces · 12 finishes']])collection.add(new Option(label,value));
+  collection.value=collectionFor(selected);groupLabel.append(collection);
   const menu=document.createElement('div');menu.className='surfaceGrid37';menu.setAttribute('role','group');menu.setAttribute('aria-label','Surface texture');
   const live=document.createElement('p');live.setAttribute('role','status');live.hidden=true;
-  detail.append(summary,msg,menu,live);panels.push(detail);update();
-  // Keep the picker footprint and first paint small. Previews are built once on request.
-  detail.addEventListener('toggle',()=>{
-   if(!detail.open||menu.children.length)return;
-   for(const [id,title,note,preview] of styles){
-    const card=document.createElement('button');card.type='button';card.dataset.surface37=id;card.setAttribute('aria-label',title);
+  detail.append(summary,msg,groupLabel,menu,live);panels.push(detail);update();
+  // Render only the current collection and only after disclosure is opened.
+  let renderedSelection=null;
+  const render=()=>{
+   renderedSelection=selected;
+   menu.replaceChildren();
+   for(const [id,title,note,preview,group,frame,edge,tint,radius] of styles){
+    if((group||'core')!==collection.value)continue;
+    const card=document.createElement('button');card.type='button';card.dataset.surface37=id;card.dataset.collection37=group||'core';card.setAttribute('aria-label',title);
     const well=document.createElement('i');well.style.background=preview;well.setAttribute('aria-hidden','true');
+    if(frame){well.style.borderImageSource=frameFor(id,frame);well.style.borderImageSlice='8';well.style.borderImageRepeat='round'}
+    if(['player','desktop','console','game'].includes(group)){well.style.borderColor=edge;well.style.borderRadius=radius;well.style.boxShadow='inset 0 2px #ffffff50,inset 0 -2px #000c';}
     const label=document.createElement('span');label.textContent=title;
     const sub=document.createElement('small');sub.textContent=note;
-    card.append(well,label,sub);
-    card.onclick=()=>{
-     try{localStorage.setItem(key,id)}catch{
-      live.hidden=false;live.textContent='Texture changed for this session. The browser did not save it.';
-     }
-     selected=id;document.body.dataset.texture37=id;update();
-    };
+    card.append(well,label);if(group!=='handheld')card.append(sub);
+    card.onclick=()=>setTexture(id,live);
     menu.append(card);
    }
    update();
+  };
+  collection.onchange=render;
+  detail.addEventListener('toggle',()=>{
+   if(!detail.open||menu.children.length&&renderedSelection===selected)return;
+   collection.value=collectionFor(selected);render();
   });
   return detail;
  }
@@ -444,6 +754,7 @@ function attachFlashpointLink39(){
    e.preventDefault();
    // Keep event bubbling for the existing usage/history handler; the old
    // Flashpoint options dialog sees defaultPrevented and does not open.
+   document.dispatchEvent(new Event('elysium:flashpoint-launch'));
    window.location.href='elysium-flashpoint://play';
   },true);
  }
@@ -481,8 +792,8 @@ function attachSettings40(){
  #settings #settingsContent .status26:empty{display:none}
  #adminSettings.settings16 .body16{gap:var(--settings-gap);margin-top:var(--settings-gap)}
  #adminSettings.settings16 .body16 .settingsTools40{margin:0}
- #adminSettings.settings16 .settingsTools40 .toolGrid40{grid-template-columns:minmax(0,1fr)}
- #adminSettings.settings16 .settingsTools40 .toolGrid40 button{max-width:320px;width:100%}
+ #adminSettings.settings16 .settingsTools40 .toolGrid40{grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
+ #adminSettings.settings16 .settingsTools40 .toolGrid40 button{width:100%}
  #adminSettings.settings16 .field16{text-align:left!important;justify-items:stretch!important}
  body[data-texture37="dark-aero"] #adminSettings.settings16 :is([data-elysium-about],.detail16,[data-elysurfaces],.wallSources37)>summary{background:transparent!important;box-shadow:none!important}
  #adminSettings.settings16 .tabs16{gap:6px;padding:5px}
@@ -509,12 +820,1311 @@ function attachSettings40(){
   const place=()=>{
    const b=personal.querySelector('[data-tab16="system"][aria-pressed="true"]')&&personal.querySelector('.body16');
    if(b&&!b.querySelector('[data-settings-tools40]')){
-    const panel=toolsPanel([]);
+    const native=[['Check for updates','/'],['Set up Play apps','/play'],['Set up launcher','/desktop']].map(([label,route])=>{
+     const button=make('button',label);button.type='button';button.dataset.personalNativeNext=label;
+     button.onclick=()=>window.open('http://127.0.0.1:17661'+route,'_blank','noopener,noreferrer');return button;
+    });
+    const panel=toolsPanel(native);
     panel.querySelector('p').textContent='Check and repair the Helper files, then open Brave’s extensions manager. If the local helper is offline, type brave://extensions in Brave.';
     b.prepend(panel);
    }
+   if(b)for(const button of b.querySelectorAll('[data-personal-native-next]')){
+    button.hidden=[...b.querySelectorAll('button')].some(other=>other!==button&&!other.dataset.personalNativeNext&&other.textContent.trim()===button.dataset.personalNativeNext&&!other.hidden);
+   }
   };
-  new MutationObserver(place).observe(personal,{childList:true});place();
+  new MutationObserver(place).observe(personal,{childList:true,subtree:true});place();
  }
 }
 if(document.body)attachSettings40();
+
+// Browser Gamepad API: standard mapping on public, custom mapping for any
+// browser-exposed controller without it. Personal v18 retains its mature
+// standard mapping handler, so it and this layer never consume one pad twice.
+function attachControllerNext(){
+ const personal=!!document.querySelector('#adminSettings');
+ if(!personal&&!document.querySelector('#settings'))return;
+ const actions=['Up','Down','Left','Right','Select','Back'];
+ const key='elysium.controller.mapping.v1';
+ let mappings={};try{mappings=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
+ const dialog=document.createElement('dialog');dialog.id='elyControllerNext';dialog.setAttribute('aria-label','Controller setup');
+ const heading=document.createElement('h2');heading.textContent='Controller setup';
+ const status=document.createElement('p');status.setAttribute('role','status');
+ const help=document.createElement('p');help.textContent='Connect any USB or Bluetooth gamepad recognised by your browser. Standard controllers work automatically. For others, map six controls once.';
+ const hint=document.createElement('p');hint.textContent='D-pad or left stick to move · Select/primary button to open · Back/secondary button to return.';
+ const row=document.createElement('div');row.className='actions26 actions16';
+ const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;return b};
+ const configure=button('Map controller',()=>begin()),reset=button('Forget mapping',()=>{const p=current();if(!p||p.mapping==='standard')return;delete mappings[ident(p)];save();status.textContent='Mapping removed. Select Map controller to create a new one.'});
+ const done=button('Done',()=>dialog.close());
+ row.append(configure,reset,done);dialog.append(heading,help,hint,status,row);document.body.append(dialog);
+ const css=document.createElement('style');css.textContent='#elyControllerNext{width:min(88vw,560px);max-height:84dvh;padding:clamp(14px,2vw,26px);border:1px solid var(--aeroEdge,#9ed5ef88);border-radius:18px;background:linear-gradient(150deg,#ffffff18,transparent 55%),var(--deep26,#121b28);color:var(--aeroInk,#eef8ff);box-sizing:border-box}#elyControllerNext h2{margin-top:0}#elyControllerNext p{font-size:clamp(15px,2vmin,20px);line-height:1.45}#elyControllerNext .actions26{display:flex;flex-wrap:wrap;gap:10px}#elyControllerNext button{min-height:44px;flex:1 1 auto;padding:8px 12px}#elyControllerNext::backdrop{background:#03070ab8}';document.head.append(css);
+ let timer=0,cal=null,previous='',repeatAt=0,activeId='',seen=new Set(),lastStatus='',releasePad='',ticking=false;
+ function pads(){try{return [...(navigator.getGamepads?.()||[])].filter(p=>p?.connected)}catch{return []}}
+ function ident(p){return 'pad:'+p.id+'|'+p.buttons.length+'|'+p.axes.length}
+ function current(){return pads().find(p=>p.mapping!=='standard')||pads()[0]}
+ function save(){try{localStorage.setItem(key,JSON.stringify(mappings))}catch{}}
+ function standard(){return [{b:12},{b:13},{b:14},{b:15},{b:0},{b:1}]}
+ function mapFor(p){const a=mappings[ident(p)];return p.mapping==='standard'?standard():Array.isArray(a)&&a.length===6?a:null}
+ function show(){
+  if(!dialog.open){dialog.showModal();dialog.querySelector('button').focus()}
+  refresh();sync();
+ }
+ function refresh(){
+  const p=current(),m=p&&mapFor(p);
+  configure.disabled=!p||p.mapping==='standard'||!!cal;reset.disabled=!p||p.mapping==='standard'||!m||!!cal;
+  if(!cal){
+   const msg=p?(p.mapping==='standard'?'Standard controller ready.':m?'Custom controller ready.':'Unrecognised mapping. Select Map controller to configure it.'):'No controller detected. Connect one, then press any button.';
+   if(msg!==lastStatus){status.textContent=msg;lastStatus=msg}
+  }
+ }
+ function begin(kick=true){
+  const p=current();if(!p||p.mapping==='standard')return;
+  cal={id:ident(p),base:Array.from(p.axes),steps:[],waiting:true};
+  status.textContent='Release all buttons and leave the sticks centred.';configure.disabled=reset.disabled=true;if(kick)sync();
+ }
+ function rawControls(p,base){
+  const hit=[];p.buttons.forEach((b,i)=>{if(b.pressed||b.value>.7)hit.push({b:i})});
+  p.axes.forEach((v,i)=>{const b=base[i]??0,d=v-b;if(Math.abs(d)>.65)hit.push({a:i,s:d>0?1:-1,base:b})});
+  return hit;
+ }
+ const deadzone=()=>Math.max(.35,Math.min(.90,Number(document.body.dataset.couchDeadzone)||.65));
+ function isOn(p,m){if(!m||typeof m!=='object')return false;if(Number.isInteger(m.b))return !!p.buttons[m.b]?.pressed||Number(p.buttons[m.b]?.value)>.7;return Number.isInteger(m.a)&&Math.abs(m.s)===1&&Number.isFinite(m.base)&&(Number(p.axes[m.a])-m.base)*m.s>deadzone()}
+ function same(a,b){return 'b'in a?'b'in b&&a.b===b.b:'a'in b&&a.a===b.a&&a.s===b.s}
+ function calibrate(p){
+  if(!p||ident(p)!==cal.id){cal=null;lastStatus='';refresh();return}
+  const hit=rawControls(p,cal.base);
+  if(cal.waiting){
+   if(hit.length)return;
+   cal.waiting=false;status.textContent='Press the control for '+actions[cal.steps.length]+'.';return;
+  }
+  if(hit.length!==1)return;
+  const chosen=hit[0];
+  if(cal.steps.some(x=>same(x,chosen))){status.textContent='That control is already mapped. Release it and choose a different control.';cal.waiting=true;return}
+  cal.steps.push(chosen);
+  if(cal.steps.length===actions.length){mappings[cal.id]=cal.steps;releasePad=cal.id;save();cal=null;previous='';repeatAt=performance.now()+350;lastStatus='';refresh();done.focus();return}
+  cal.waiting=true;status.textContent='Release it, then map '+actions[cal.steps.length]+'.';
+ }
+ dialog.addEventListener('close',()=>{cal=null;previous='';repeatAt=0;lastStatus='';sync()});
+ function insert(){
+  const target=document.querySelector('[data-settings-tools40] .toolGrid40');
+  if(target&&!target.querySelector('[data-controller-next]')){
+   const b=button('Controller setup',show);b.dataset.controllerNext='';target.append(b);
+  }
+ }
+ if(personal)new MutationObserver(insert).observe(document.querySelector('#adminSettings'),{childList:true,subtree:true});
+ insert();
+ const move=(dir)=>{
+  if(dir>=2&&window.ElysiumTabletPages?.move(dir===3?1:-1))return;
+  const scope=document.activeElement?.closest('dialog[open]')||[...document.querySelectorAll('dialog:modal')].at(-1)||document.querySelector('main');
+  const nodes=[...scope.querySelectorAll('a[href],button,input,select,summary,textarea')].filter(e=>!e.disabled&&e.tabIndex>=0&&e.getClientRects().length&&!e.closest('[inert]'));
+  const from=document.activeElement;if(!nodes.includes(from)){nodes[0]?.focus();return}
+  if((dir===0||dir===1)&&from.matches('select,input[type=range],input[type=number]')){
+   if(from.matches('select')){from.selectedIndex=Math.max(0,Math.min(from.options.length-1,from.selectedIndex+(dir===0?-1:1)));from.dispatchEvent(new Event('change',{bubbles:true}))}
+   else{try{dir===0?from.stepUp():from.stepDown();from.dispatchEvent(new Event('input',{bubbles:true}));from.dispatchEvent(new Event('change',{bubbles:true}))}catch{}}
+   return;
+  }
+  const r=from.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;let best,score=Infinity;
+  for(const e of nodes){if(e===from)continue;const b=e.getBoundingClientRect(),dx=b.left+b.width/2-x,dy=b.top+b.height/2-y;
+   const along=dir===0?-dy:dir===1?dy:dir===2?-dx:dx,across=Math.abs(dir<2?dx:dy);
+   if(along>3&&along+across*3.2<score){score=along+across*3.2;best=e}
+  }best?.focus();
+ };
+ function activate(i){
+  const idle=document.querySelector('#idleOverlay:not([hidden]),#screen:not([hidden])');
+  // These keyboard-only signals reuse existing idle wake logic and reset its timer.
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown',{key:'Shift',bubbles:true,cancelable:true}));
+  if(idle)return;
+  if(i<4)move(i);
+  else if(i===4){
+   const el=document.activeElement;
+   if(el.matches('input[type=search],input[type=text]')&&['search','playSearch27'].includes(el.form?.id))document.dispatchEvent(new Event('elysium:keyboard-open'));
+   else if(el.matches('button,a[href],input[type=checkbox],summary'))el.click();
+  }else{
+   if(document.querySelector('#elyKeyboardNext:not([hidden])')){document.dispatchEvent(new Event('elysium:keyboard-close'));return}
+   const d=document.activeElement?.closest('dialog[open]')||[...document.querySelectorAll('dialog:modal')].at(-1);
+   if(d)d.close();else document.querySelector('#watch')?.click();
+  }
+ }
+ function tick(){
+  if(ticking)return;ticking=true;
+  try{
+  clearTimeout(timer);timer=0;
+  if(document.hidden||!document.hasFocus()||new URLSearchParams(location.search).has('keyboard')){previous='';activeId='';return}
+  const list=pads();window.ElysiumCouchSample?.(list);if(!list.length){if(dialog.open)refresh();previous='';activeId='';return}
+  if(dialog.open)refresh();
+  const p=cal?list.find(g=>ident(g)===cal.id):list.find(g=>g.mapping==='standard'&&!personal)||list.find(g=>g.mapping!=='standard');
+  if(cal){calibrate(p);timer=setTimeout(tick,60);return}
+  if(!p)return; // The personal native handler owns its standard gamepad.
+  const m=mapFor(p);
+  if(!m){
+   if(!seen.has(ident(p))&&rawControls(p,Array.from(p.axes).map(()=>0)).length&&!document.querySelector('dialog:modal')){seen.add(ident(p));dialog.showModal();refresh();begin(false)}
+   timer=setTimeout(tick,100);return;
+  }
+  const values=m.map(x=>isOn(p,x));
+  if(p.mapping==='standard'){
+   const x=p.axes[0]||0,y=p.axes[1]||0;
+   if(Math.abs(x)>deadzone()&&Math.abs(x)>Math.abs(y))values[x<0?2:3]=true;
+   else if(Math.abs(y)>deadzone())values[y<0?0:1]=true;
+  }
+  if(releasePad===ident(p)){if(values.some(Boolean)){timer=setTimeout(tick,60);return}releasePad=''}
+  if(activeId!==ident(p)){activeId=ident(p);previous='';repeatAt=0}
+  const i=values.findIndex(Boolean),now=performance.now(),code=String(i);
+  const repeated=code===previous,fire=i>=0&&(!repeated||i<4&&now>=repeatAt);
+  previous=code;
+  if(fire){repeatAt=now+(repeated?150:400);activate(i)}
+  timer=setTimeout(tick,values.some(Boolean)?45:90);
+  }finally{ticking=false}
+ }
+ function sync(){if(ticking)return;clearTimeout(timer);timer=0;if(!document.hidden&&document.hasFocus())tick()}
+ document.addEventListener('elysium:remote-action',e=>{
+  if(document.hidden||!document.hasFocus())return;
+  const a=e.detail;
+  if(a==='keyboard'){const idle=document.querySelector('#idleOverlay:not([hidden]),#screen:not([hidden])');document.activeElement?.dispatchEvent(new KeyboardEvent('keydown',{key:'Shift',bubbles:true,cancelable:true}));if(!idle)document.dispatchEvent(new Event('elysium:keyboard-open'));return}
+  if(a==='home'){document.dispatchEvent(new Event('elysium:keyboard-close'));[...document.querySelectorAll('dialog:modal')].reverse().forEach(d=>d.close());document.querySelector('#watch')?.click();return}
+  const i=['up','down','left','right','select','back'].indexOf(a);if(i>=0)activate(i);
+ });
+ for(const e of ['gamepadconnected','gamepaddisconnected','focus','blur'])addEventListener(e,sync);
+ document.addEventListener('visibilitychange',sync);
+ sync();
+}
+if(document.body)attachControllerNext();
+
+// Export only Elysium's own personalization keys. The native uninstall page
+// validates the local download and backs up artwork before removal.
+function attachPersonalizationNext(){
+ const personal=!!document.querySelector('#adminSettings'),publicSettings=document.querySelector('#settings');
+ if(!personal&&!publicSettings)return;
+ const edition=personal?'private':'public';
+ const keys=['hauntTV','elysiumThemeUsage21','elysium.public.profile.v1','elysium.public.usage.v1','elysium.texture.v1','elysium.surface.v1','elysium.wallpaper.source.v1','elysium.wallpaper.image.v1','elysium.wallpaper.adaptive.v1','elysium.controller.mapping.v1','elysiumPlayScope27','elysium.underworld.activity.v1','elysium.layout.v1','elysium.couch.calibration.v1','elysium.workshop.palette.v1'].filter(k=>personal?!k.startsWith('elysium.public.'):k!=='hauntTV');
+ function exportAndUninstall(){
+  try{
+   const values={};for(const k of keys){const v=localStorage.getItem(k);if(v!==null)values[k]=v}
+   if(!personal&&!values['elysium.public.profile.v1']&&window.ElysiumSetup?.format==='elysium.tabs')values['elysium.public.profile.v1']=JSON.stringify(window.ElysiumSetup);
+   // Preserve personal defaults that were never edited into localStorage.
+   if(personal&&typeof prefs!=='undefined'&&typeof adminDefaults!=='undefined'){
+    const draft={...prefs,adminLinks:{...Object.fromEntries(adminDefaults),...(prefs.adminLinks||{})}};
+    values.hauntTV=JSON.stringify(draft);
+   }
+   const blob=new Blob([JSON.stringify({format:'elysium.personalization.v1',edition,source:location.href.split(/[?#]/)[0],keys:values})],{type:'application/json'});
+   const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='Elysium-Personalization.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+   window.open('http://127.0.0.1:'+(personal?17661:17660)+'/uninstall','_blank','noopener,noreferrer');
+  }catch(e){alert('Personalization export stopped: '+e.message)}
+ }
+ function place(){
+  const container=personal?document.querySelector('#adminSettings [data-elysium-about]'):document.querySelector('#settings [data-elysium-about]');
+  if(container&&!container.querySelector('[data-uninstall-next]')){
+   const btn=document.createElement('button');btn.type='button';btn.textContent='Export settings & uninstall';btn.dataset.uninstallNext='';btn.onclick=exportAndUninstall;container.append(btn);
+  }
+ }
+ if(personal)new MutationObserver(place).observe(document.querySelector('#adminSettings'),{childList:true,subtree:true});place();
+ // The installer writes this optional local script only for a matching backup.
+ // Its contents are generated JSON, not arbitrary scripts from the backup.
+ const script=document.createElement('script');script.src='personalization-restore.js';
+ script.onload=()=>{
+  const record=window.ElysiumPersonalizationRestore;delete window.ElysiumPersonalizationRestore;
+  if(!record||record.format!=='elysium.personalization.v1'||record.edition!==edition||!/^[a-f0-9]{32}$/.test(record.restoreId||''))return;
+  const marker='elysium.personalization.restored.v1';
+  try{
+   if(localStorage.getItem(marker)===record.restoreId)return;
+   const data=record.keys; if(!data||Object.keys(data).some(k=>!keys.includes(k)||typeof data[k]!=='string'))return;
+   const old=Object.fromEntries(Object.keys(data).map(k=>[k,localStorage.getItem(k)]));
+   try{for(const [k,v] of Object.entries(data))localStorage.setItem(k,v);localStorage.setItem(marker,record.restoreId)}
+   catch(e){for(const [k,v] of Object.entries(old))if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);throw e}
+   location.reload();
+  }catch(e){console.warn('Elysium personalization not restored:',e);alert('Backup could not be restored to this browser. Your local backup is retained.')}
+ };
+ script.onerror=()=>script.remove();document.head.append(script);
+}
+if(document.body)attachPersonalizationNext();
+
+// Couch keyboard: an inline modal surface keeps the legacy personal
+// directional focus handler compatible without introducing OS-wide input.
+function attachCouchKeyboard(){
+ const main=document.querySelector('main'),search=document.querySelector('#search');
+ const defaultInput=search?.querySelector('input[type=search],input[type=text],input');
+ if(!main||!defaultInput)return;
+ let input=defaultInput;
+ const panel=document.createElement('div');panel.id='elyKeyboardNext';panel.hidden=true;panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','On-screen keyboard');
+ const css=document.createElement('style');css.textContent=`
+ #elyKeyboardNext[hidden]{display:none!important}
+ #elyKeyboardNext{position:fixed;z-index:40;inset:auto 50% 5%;transform:translateX(-50%);width:min(92vw,900px);max-height:80dvh;overflow:auto;box-sizing:border-box;display:grid;gap:clamp(8px,1.4vw,15px);padding:clamp(12px,2vw,22px);border:1px solid var(--aeroEdge,#bce7ff88);border-radius:20px;background:linear-gradient(145deg,#ffffff24,transparent 55%),var(--deep26,#0b1624);color:var(--aeroInk,#f1f7ff);box-shadow:0 20px 60px #0009;text-align:left}
+ #elyKeyboardNext header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+ #elyKeyboardNext h2{font-size:clamp(16px,2.5vmin,28px);margin:0}
+ #elyKeyboardNext output{display:block;min-height:1.8em;padding:8px 12px;border:1px solid var(--aeroEdge,#94bddc70);border-radius:10px;font-size:clamp(16px,2.2vmin,25px);overflow-wrap:anywhere;background:#080e16a0}
+ #elyKeyboardNext .keyRowNext{display:flex;justify-content:center;gap:clamp(3px,.7vw,9px)}
+ #elyKeyboardNext button{box-sizing:border-box;min-height:clamp(32px,6vh,58px);min-width:0;flex:1 1 0;padding:5px;border-radius:9px;font-size:clamp(12px,1.8vmin,20px);background:var(--glass26,linear-gradient(#354b62,#132232));color:inherit;border:1px solid var(--aeroEdge,#91bcd980);box-shadow:inset 0 1px #ffffff48}
+ #elyKeyboardNext button:focus-visible{outline:3px solid var(--aeroFocus,#c2f2ff)!important;outline-offset:-3px!important}
+ #elyKeyboardNext button[data-key="space"]{flex:4}
+ #elyKeyboardNext .couchHintNext{font-size:clamp(11px,1.35vmin,16px);margin:0;color:var(--aeroMuted,#d5e5ef)}
+ .controllerHintNext{position:fixed;z-index:35;right:clamp(12px,2vw,30px);bottom:clamp(65px,9vh,120px);pointer-events:none;padding:8px 12px;border:1px solid var(--aeroEdge,#bdd7ed66);border-radius:12px;background:var(--deep26,#101a2b);color:var(--aeroInk,#f4faff);font-size:clamp(12px,1.3vmin,18px);box-shadow:0 8px 24px #0005}
+ .controllerHintNext[hidden]{display:none!important}
+ .couchKeyNext{min-width:0}.couchKeyNext svg{width:1.3em;height:1.3em;display:block;fill:none;stroke:currentColor;stroke-width:1.6}
+ `;document.head.append(css);
+ const mk=(tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;return e};
+ const header=mk('header'),title=mk('h2','Search keyboard'),output=mk('output'),rows=mk('div');
+ const make=(text,action)=>{const b=mk('button',text);b.type='button';b.onclick=action;return b};
+ const close=make('Close',()=>hide(false));close.style.flex='0 1 110px';header.append(title,close);
+ let value='',upper=false,returnTo=null,previousInert=[];
+ function show(){
+  if(!panel.hidden)return;
+  const d=document.querySelector('dialog:modal');if(d)d.close();
+  returnTo=document.activeElement;
+  const playInput=document.querySelector('#playSearch27:not([hidden]) input[type=search]');
+  input=returnTo?.matches('main form input[type=search],main #search input')?returnTo:playInput||defaultInput;
+  value=input.value;upper=false;output.textContent=value||'Type a title or game…';
+  panel.hidden=false;previousInert=[...main.children].filter(e=>e!==panel).map(el=>[el,el.inert]);previousInert.forEach(([el])=>el.inert=true);
+  render();rows.querySelector('button')?.focus();
+ }
+ function hide(submit){
+  if(panel.hidden)return;
+  panel.hidden=true;previousInert.forEach(([el,old])=>el.inert=old);previousInert=[];
+  if(submit){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();if(value.trim())input.form?.requestSubmit()}
+  else if(returnTo?.isConnected)returnTo.focus();else input.focus();
+ }
+ function render(){
+  rows.replaceChildren();const rowspec=['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM.-'];
+  for(const letters of rowspec){const row=mk('div');row.className='keyRowNext';
+   for(const key of letters){const c=upper?key:key.toLowerCase();const button=make(c,()=>{if(value.length<(input.maxLength>0?input.maxLength:180))value+=c;output.textContent=value||'Type a title or game…'});row.append(button)}
+   rows.append(row);
+  }
+  const row=mk('div');row.className='keyRowNext';
+  const shift=make(upper?'ABC':'abc',()=>{upper=!upper;render();rows.querySelector('[data-key="shift"]')?.focus()});shift.dataset.key='shift';shift.setAttribute('aria-label','Toggle uppercase');
+  const space=make('Space',()=>{if(value.length<(input.maxLength>0?input.maxLength:180))value+=' ';output.textContent=value});space.dataset.key='space';
+  row.append(shift,space,make('Delete',()=>{value=value.slice(0,-1);output.textContent=value||'Type a title or game…'}),make('Search',()=>hide(true)));rows.append(row);
+ }
+ const keyboardHint=mk('p','Move with the D-pad or stick · Select a key · Close to return');keyboardHint.className='couchHintNext';
+ panel.append(header,output,rows,keyboardHint);main.append(panel);
+ document.addEventListener('elysium:keyboard-open',show);document.addEventListener('elysium:keyboard-close',()=>hide(false));
+ document.addEventListener('keydown',e=>{if(!panel.hidden&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();hide(false)}},true);
+ // Private legacy Back switches to Watch; when the keyboard is open, close it
+ // first. Its original standard controller handling remains otherwise intact.
+ if(document.querySelector('#adminSettings')&&typeof switchView==='function'){
+  const old=switchView;switchView=function(view,...args){if(view===false&&!panel.hidden){hide(false);return}return old.call(this,view,...args)};
+ }
+ const dock=main.querySelector('footer');if(dock){
+  const b=make('',show);b.className='couchKeyNext iconOnly23';b.setAttribute('aria-label','On-screen keyboard');b.title='On-screen keyboard';
+  b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m3 0h2m3 0h2m2 0h1M5 13h2m3 0h2m3 0h2m2 0h1M8 16h8"/></svg>';
+  dock.append(b);b.hidden=true;
+  const tip=mk('aside','D-pad / stick · Primary selects · Secondary goes back');tip.className='controllerHintNext';tip.hidden=true;tip.setAttribute('role','status');document.body.append(tip);
+  let had=false,tipTimer=0;
+  const detect=()=>{
+   let connected=false;try{connected=Array.from(navigator.getGamepads?.()||[]).some(p=>p?.connected)}catch{}
+   b.hidden=!connected;
+   if(connected&&!had){tip.hidden=false;clearTimeout(tipTimer);tipTimer=setTimeout(()=>tip.hidden=true,3500)}
+   if(!connected){clearTimeout(tipTimer);tip.hidden=true}
+   had=connected;
+  };
+  for(const e of ['gamepadconnected','gamepaddisconnected','focus'])window.addEventListener(e,detect);detect();
+ }
+}
+if(document.body)attachCouchKeyboard();
+
+function attachPhoneRemote(){
+ const personal=!!document.querySelector('#adminSettings');
+ if(!personal&&!document.querySelector('#settings'))return;
+ let timer=0,watch=false,token='',seq=0,loading=false;
+ function add(){
+  const panel=document.querySelector('[data-settings-tools40] .toolGrid40');
+  if(panel&&!panel.querySelector('[data-remote-next]')){
+   const b=document.createElement('button');b.type='button';b.textContent='Phone remote';b.dataset.remoteNext='';
+   b.onclick=()=>{watch=true;load();window.open('http://127.0.0.1:'+(personal?17661:17660)+'/remote','_blank','noopener,noreferrer')};
+   panel.append(b);
+  }
+ }
+ if(personal)new MutationObserver(add).observe(document.querySelector('#adminSettings'),{childList:true,subtree:true});add();
+ function load(){
+  clearTimeout(timer);timer=0;
+  if(loading||document.hidden||!document.hasFocus())return;
+  const script=document.createElement('script');loading=true;script.src='phone-remote-state.js?t='+Date.now();
+  script.onload=()=>{
+   script.remove();loading=false;
+   const s=window.ElysiumRemoteState;delete window.ElysiumRemoteState;
+   if(Array.isArray(s?.queue))document.dispatchEvent(new CustomEvent('elysium:companion-queue',{detail:s.queue}));
+   if(!s?.active||!Number.isFinite(s.expires)||s.expires<=Date.now()||!Array.isArray(s.commands)){watch=false;return}
+   if(token!==s.id){token=s.id;seq=0}
+   for(const c of s.commands.slice(-24)){
+    if(!Number.isInteger(c.seq)||c.seq<=seq)continue;
+    seq=c.seq;
+    if(Number.isFinite(c.at)&&Math.abs(Date.now()-c.at)<1000){
+     if(['up','down','left','right','select','back','home','keyboard'].includes(c.action))document.dispatchEvent(new CustomEvent('elysium:remote-action',{detail:c.action}));
+     else if(c.action==='text'&&typeof c.text==='string'&&c.text.length<=180)document.dispatchEvent(new CustomEvent('elysium:companion-text',{detail:c.text}));
+    }
+   }
+   watch=true;timer=setTimeout(load,180);
+  };
+  script.onerror=()=>{script.remove();loading=false;watch=false};
+  document.head.append(script);
+ }
+ function sync(){clearTimeout(timer);timer=0;if(!document.hidden&&document.hasFocus())load()}
+ // One local check upon focus; continuous reading only during active pairing.
+ addEventListener('focus',sync);addEventListener('blur',()=>{clearTimeout(timer);timer=0});
+ document.addEventListener('visibilitychange',sync);
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else setTimeout(sync,0);
+}
+if(document.body)attachPhoneRemote();
+/* Private-only infrastructure view. Reuses the existing snapshot lifecycle. */
+(()=>{
+ 'use strict';
+ const init=()=>{
+  const hud=document.getElementById('health'),grid=document.getElementById('adminTiles');
+  if(!document.getElementById('adminSettings')||!hud||!grid||hud.dataset.commandNext||typeof health==='undefined'&&typeof paintHealth!=='function')return;
+  if(typeof paintHealth!=='function'||typeof paintAdmin!=='function')return;
+  hud.dataset.commandNext='1';
+  const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
+  const title=hud.querySelector('strong'),status=hud.querySelector('p'),route=hud.querySelector('aside'),slot=hud.querySelector('div');
+  const controls=hud.querySelector('section');
+  title.textContent='HAUNT COMMAND CENTER';
+  title.id='commandTitleNext';hud.setAttribute('aria-labelledby',title.id);
+  status.setAttribute('role','status');
+  if(controls){const btns=controls.querySelectorAll('button');if(btns[2])btns[2].textContent='Open dashboard';
+   const enhance=document.createElement('button');enhance.type='button';enhance.textContent='Collector settings';enhance.onclick=()=>window.open('http://127.0.0.1:17661/telemetry','_blank','noopener,noreferrer');controls.append(enhance)}
+
+  const names=s=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,72):'';
+  const count=n=>Number.isInteger(n)&&n>=0&&n<=1000000?n:null;
+  const unit=n=>Number.isFinite(n)&&n>=0&&n<=100?n:null;
+  const asRecord=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:null;
+  const stamp=h=>Number.isFinite(h?.at)&&h.at>0?h.at:null;
+  const age=h=>stamp(h)==null?null:Math.max(0,Date.now()-h.at);
+  const fresh=h=>age(h)!==null&&age(h)<=300000&&h.at<=Date.now()+60000;
+  const when=h=>stamp(h)!==null?new Date(h.at).toLocaleString():'Not yet received';
+  const ageText=h=>age(h)===null?'No snapshot yet':age(h)<60000?'Less than a minute old':Math.floor(age(h)/60000)+' min old';
+  const word=(value,none='Not reported')=>value===null||value===undefined?none:String(value);
+  const isStatus=s=>typeof s==='string'&&(/^(?:Reachable|Request failed|TLS error|DNS lookup failed|Timeout|Connection refused|Access denied|Socket error|Expected JSON|Unexpected data|HTTP [1-5][0-9]{2}|E[A-Z0-9]{2,25})$/.test(s));
+  const state=()=>typeof health==='undefined'?null:asRecord(health);
+  const css=node('style');
+  css.textContent=`
+ #health[data-command-next]{--cc-surface:color-mix(in srgb,var(--left,#233546) 22%,#0d1322);--cc-line:color-mix(in srgb,var(--ice,#d0efff) 26%,transparent);--cc-ink:var(--aeroInk,#eef7ff);width:min(92vw,clamp(1120px,78vw,2860px))!important;max-width:92vw!important;max-height:86dvh!important;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;padding:clamp(14px,2vw,56px)!important;color:var(--cc-ink);scrollbar-width:thin}
+ #health[data-command-next]>strong{display:block;font-size:clamp(15px,1.55vw,42px);letter-spacing:.14em;line-height:1.25;white-space:normal}
+ #health[data-command-next]>p{font-size:clamp(12px,1.15vw,28px);color:var(--aeroMuted,#c4d3e7);margin:.65rem 0}
+ #health[data-command-next]>aside{font-size:clamp(11px,1vw,25px);overflow-wrap:anywhere;margin:0 0 .8rem}
+ #health[data-command-next]>div{display:block;min-width:0;gap:0}
+ #health[data-command-next] .commandSectionNext{display:block;margin:clamp(10px,1.3vw,18px) 0 0}
+ #health[data-command-next] .commandSectionNext h3{font-size:clamp(11px,1vw,25px);text-transform:uppercase;letter-spacing:.14em;color:var(--ice,#c8e4ff);margin:0 0 8px;font-weight:650}
+ #health[data-command-next] .commandGridNext{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ #health[data-command-next] .commandCardNext{margin:0;min-height:clamp(86px,8.5vmin,160px);padding:clamp(8px,1vw,24px);border:1px solid var(--cc-line);border-radius:10px;background:linear-gradient(145deg,#ffffff09,transparent 65%),var(--cc-surface);font-size:clamp(11px,1vw,26px);overflow:hidden}
+ #health[data-command-next] .commandCardNext b{display:block;max-width:100%;font-size:clamp(14px,1.7vw,46px);letter-spacing:0;line-height:1.2;margin:.28em 0;overflow-wrap:anywhere;color:inherit}
+ #health[data-command-next] .commandCardNext p{margin:0;color:var(--aeroMuted,#c5d4e1);font-size:clamp(10px,.93vw,25px);line-height:1.35;overflow-wrap:anywhere}
+ #health[data-command-next] .commandCardNext[data-tone="ok"]{border-color:#67dbbb66}
+ #health[data-command-next] .commandCardNext[data-tone="warn"]{border-color:#f4b56b77}
+ #health[data-command-next] .commandCardNext[data-tone="unknown"]{border-style:dashed}
+ #health[data-command-next] .commandServicesNext{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
+ #health[data-command-next] .commandServicesNext li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px 10px;padding:8px 10px;border:1px solid var(--cc-line);border-radius:7px;background:var(--cc-surface);font-size:clamp(11px,1vw,26px);overflow-wrap:anywhere;min-width:0}
+ #health[data-command-next] .commandServicesNext li>span{margin:0;letter-spacing:0}
+ #health[data-command-next] .commandServicesNext li>small{color:var(--aeroMuted,#d3deef);font-size:.83em;letter-spacing:0}
+ #health[data-command-next] .commandServicesNext li[data-tone="ok"]>small{color:#9effdf}
+ #health[data-command-next] .commandServicesNext li[data-tone="warn"]>small{color:#ffd0a0}
+ #health[data-command-next] .commandNoteNext{font-size:clamp(11px,.97vw,25px);color:var(--aeroMuted,#d0dce6);line-height:1.4;margin:6px 0;overflow-wrap:anywhere}
+ #health[data-command-next] .commandCardNext p,#health[data-command-next] .commandNoteNext{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
+ #health[data-command-next] .commandTabsNext{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}
+ #health[data-command-next] .commandTabsNext button{padding:8px 11px;min-height:clamp(42px,4.2vmin,82px);font-size:clamp(12px,1.1vw,27px)}
+ #health[data-command-next] .commandTabsNext button[aria-pressed=true]{background:var(--ice,#bde6ef);color:#0d1723}
+ #health[data-command-next] .healthActions22 button{min-height:clamp(44px,4.2vmin,82px);font-size:clamp(12px,1.1vw,28px)}
+ #health[data-command-next] button:focus-visible{outline:2px solid var(--ice,#c9f7ef)!important;outline-offset:2px}
+ @media(max-width:750px){#health[data-command-next] .commandGridNext{grid-template-columns:repeat(2,minmax(0,1fr))}}
+ @media(max-width:440px){#health[data-command-next] .commandGridNext,#health[data-command-next] .commandServicesNext{grid-template-columns:1fr}#health[data-command-next] .commandCardNext{min-height:0}}
+ .glance18 .commandSkyNext{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden;opacity:.55}
+ .glance18 .commandSkyNext[hidden]{display:none!important}
+ .glance18 .commandSkyNext i{display:none;position:absolute;bottom:48%;left:var(--beacon-x);width:clamp(3px,.29vw,8px);height:clamp(5px,.45vw,12px);background:color-mix(in srgb,var(--styxGem,var(--ice,#e7bbc7)) 80%,#fff);border-radius:1px;box-shadow:0 0 12px 3px color-mix(in srgb,var(--styxGem,var(--ice,#e7bbc7)) 45%,transparent)}
+ .glance18 .commandSkyNext i[data-lit="1"]{display:block}
+ .glance18 .glanceStats18 .commandSignalNext{font-size:clamp(10px,.85vw,16px);font-weight:500;color:var(--styxGem,var(--ice,#e7bbc7));letter-spacing:.04em;text-align:right;margin:2px 0 0;text-shadow:0 2px 6px #000;overflow-wrap:anywhere}
+ `;
+  document.head.append(css);
+  function renameTile(){
+   for(const tile of grid.children){
+    if(tile.dataset.custom||tile.tagName!=='BUTTON')continue;
+    const label=tile.querySelector('.adminName16');
+    if(!label||label.textContent.trim()!=='Haunt Health'||tile.dataset.commandNext)continue;
+    // Keep the canonical original text for saved app-usage rankings and
+    // existing icon decoration. Use a second visible accessible label.
+    tile.dataset.commandNext='1';label.hidden=true;
+    tile.append(node('span','adminName16','Command Center'));
+    tile.title='Haunt Command Center';tile.setAttribute('aria-label','Haunt Command Center');
+   }
+  }
+  renameTile();new MutationObserver(renameTile).observe(grid,{childList:true});
+  let tab='overview',paintKey='';
+  const selector=node('div','commandTabsNext'),content=node('div','commandContentNext');
+  const btns=[['overview','Overview'],['details','Nodes & agents']].map(([key,label])=>{
+   const b=node('button','',label);b.type='button';b.addEventListener('click',()=>{tab=key;paintKey='';draw(state(),true)});selector.append(b);return [key,b]});
+  function card(label,value,detail,tone='unknown'){
+   const c=node('article','commandCardNext');c.dataset.tone=tone;c.append(node('span','',label),node('b','',value),node('p','',detail));return c;
+  }
+  function group(label,body){
+   const s=node('section','commandSectionNext');s.append(node('h3','',label),body);return s;
+  }
+  function note(text){return node('p','commandNoteNext',text)}
+  function services(h){
+   const out=node('ul','commandServicesNext');
+   if(h)for(const [k,v] of Object.entries(h)){
+    if(['Monitors','Herd','client','via'].includes(k)||!isStatus(v))continue;
+    const l=node('li');l.dataset.tone=v==='Reachable'?'ok':'warn';
+    l.append(node('span','',names(k)),node('small','',v));out.append(l);
+   }
+   return out.childElementCount?out:note('No individual service checks were reported.');
+  }
+  function overview(h,live){
+   const monitor=asRecord(h?.Monitors),herd=asRecord(h?.Herd);
+   const up=count(monitor?.up),down=count(monitor?.down),other=count(monitor?.other);
+   const online=count(herd?.online),total=count(herd?.total),active=count(herd?.active);
+   const validHerd=online!==null&&total!==null&&online<=total;
+   const validMon=up!==null&&down!==null;
+   const cards=node('div','commandGridNext');
+   cards.append(card('Service monitors',validMon?up+' up · '+down+' down':'Not reported',
+    validMon?(other===null?'Other status count not reported':other+' other'):(names(h?.Monitors)||'Monitor data absent'),
+    !live||!validMon?'unknown':(down?'warn':'ok')));
+   cards.append(card('Inference fleet',validHerd?online+' / '+total+' online':'Not reported',
+    validHerd?'Reported by the inference fleet':names(h?.Herd)||'No reported inference fleet',!live||!validHerd?'unknown':online===total?'ok':'warn'));
+   cards.append(card('Model requests',word(active),active!==null?'Active requests (aggregate, not agents or GPU load)':'No request count available',
+    live&&active!==null?'ok':'unknown'));
+   content.append(group('Snapshot overview',cards));
+   content.append(group('Service reachability',services(h)));
+   if(!live)content.append(note(h?'This snapshot is stale or its clock is ahead. All values are historical, not a live status.':'Waiting for the existing monitoring bridge. No telemetry or service status has been inferred.'));
+   content.append(note('Read-only local snapshots. The monitoring bridge and external dashboard remain responsible for actual checks.'));
+  }
+  function displayStatus(v){
+   const s=names(v);
+   return /^(?:online|offline|idle|busy|active|running|blocked|waiting|healthy|degraded|unavailable|unknown|reachable|down|completed)$/i.test(s)?s:'Not reported';
+  }
+  function details(h,live){
+   const inventory=asRecord(h?.inventory);
+   const inv=node('ul','commandServicesNext');
+   if(inventory)for(const name of Object.keys(inventory).slice(0,128)){
+    const safe=names(name);if(!safe)continue;
+    const item=node('li');item.append(node('span','',safe),node('small','','Discovered · status unknown'));inv.append(item);
+   }
+   content.append(group('Discovered inventory',inv.childElementCount?inv:note('No device inventory was supplied.')));
+   content.append(note('Inventory means discovered, not online or healthy. No network address is displayed here.'));
+   const telemetry=asRecord(h?.telemetry);
+   const models=Array.isArray(telemetry?.nodes)?telemetry.nodes.slice(0,128):[];
+   const agents=Array.isArray(telemetry?.agents)?telemetry.agents.slice(0,128):[];
+   const nodes=node('div','commandGridNext');
+   for(const item of models){
+    if(!asRecord(item)||!names(item.name))continue;
+    const status=displayStatus(item.status),requests=count(item.requests_active),gpu=unit(item.gpu_utilization_percent);
+    const items=['Requests: '+word(requests),'GPU utilization: '+(gpu===null?'Not reported':gpu+'%')];
+    const used=count(item.gpu_memory_used_mib),total=count(item.gpu_memory_total_mib);
+    if(used!==null&&total!==null&&used<=total)items.push('GPU memory: '+used+' / '+total+' MiB');
+    nodes.append(card(names(item.name),status,items.join(' · '),live&&status.toLowerCase()==='online'?'ok':'unknown'));
+   }
+   content.append(group('Per-node telemetry',nodes.childElementCount?nodes:note('Node request counts and GPU utilization are not provided by this snapshot.')));
+   const agentCards=node('div','commandGridNext');
+   for(const item of agents){if(!asRecord(item)||!names(item.name))continue;
+    const tasks=count(item.tasks_active);
+    agentCards.append(card(names(item.name),displayStatus(item.status),'Active tasks: '+word(tasks),'unknown'));
+   }
+   content.append(group('Agent workloads',agentCards.childElementCount?agentCards:note('Individual agent status and workload are not provided by this snapshot.')));
+   if(!live)content.append(note(h?'Stale snapshot — details are historical.':'No snapshot received.'));
+  }
+  function draw(h,force=false){
+   if(!hud.open&&!force)return;
+   const live=fresh(h),key=JSON.stringify([tab,stamp(h),live,Math.floor((age(h)||0)/60000)]);
+   // Original paintHealth replaces the values div on incoming data. Preserve
+   // our tab controls and selection across that refresh.
+   if(!force&&key===paintKey&&slot.contains(content))return;
+   paintKey=key;
+   status.textContent=(h?(live?'Observed · ':'Stale / clock mismatch · ')+when(h)+' · '+ageText(h):'Waiting for the monitoring bridge.');
+   const hops=[names(h?.client),names(h?.via)];
+   route.textContent=[hops[0]?'Launcher: '+hops[0]:'',hops[1]?'Monitoring via: '+hops[1]:''].filter(Boolean).join(' · ');
+   route.hidden=!route.textContent;
+   for(const [k,b] of btns)b.setAttribute('aria-pressed',String(k===tab));
+   if(!slot.contains(selector))slot.replaceChildren(selector,content);
+   content.replaceChildren();
+   if(tab==='details')details(h,live);else overview(h,live);
+  }
+  function drawSignal(h){
+   const glance=document.querySelector('.glance18'),city=glance?.querySelector('.styx18'),stats=glance?.querySelector('.glanceStats18');
+   if(!glance||!city||!stats)return;
+   let sky=city.querySelector('.commandSkyNext'),label=stats.querySelector('.commandSignalNext');
+   if(!sky){
+    sky=node('div','commandSkyNext');sky.setAttribute('aria-hidden','true');sky.hidden=true;
+    for(const x of [15,27,41,57,73,86]){const p=node('i');p.style.setProperty('--beacon-x',x+'%');sky.append(p)}
+    city.append(sky);
+   }
+   if(!label){label=node('p','commandSignalNext');stats.append(label)}
+   const active=count(asRecord(h?.Herd)?.active),live=fresh(h);
+   const n=live&&active!==null?Math.min(6,active):0;
+   sky.hidden=n===0;
+   for(const [i,beacon] of [...sky.children].entries())beacon.dataset.lit=i<n?'1':'0';
+   const text=active===null?'Herd request activity not reported':live?'Herd · '+active+' active request'+(active===1?'':'s')+' · '+(n?'city beacons reflect aggregate activity':'city quiet'):'Herd · '+active+' last reported active · snapshot stale';
+   if(label.textContent!==text)label.textContent=text;
+  }
+  const oldPaint=paintHealth;
+  paintHealth=function(){oldPaint();draw(state())};
+  const oldAdmin=paintAdmin;
+  paintAdmin=function(){oldAdmin();drawSignal(state())};
+  // Existing idle show/refresh refreshes the decorative state without a new
+  // timer. The beacons are static and their count is bounded by reported
+  // aggregate requests; they never imply a particular node is busy.
+  if(typeof science==='function'){
+   const oldScience=science;science=function(){const r=oldScience.apply(this,arguments);drawSignal(state());return r};
+  }
+  new MutationObserver(()=>{if(hud.open)draw(state(),true)}).observe(hud,{attributes:true,attributeFilter:['open']});
+  hud.addEventListener('close',()=>{tab='overview';paintKey=''});
+  drawSignal(state());
+ };
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+
+// Optional city status motif. Personal lights reflect fresh real fleet
+// snapshots; public lights represent only local launcher activity, never
+// implied infrastructure reachability. No additional animation timer.
+function attachLivingCityNext(){
+ const personal=!!document.querySelector('#adminSettings'),overlay=document.querySelector('#idleOverlay');
+ if(!personal&&!overlay)return;
+ const setting='elysium.underworld.activity.v1',recentKey='elysium.underworld.recent.v1';
+ let enabled=true,recent=[];try{enabled=localStorage.getItem(setting)!=='off';recent=JSON.parse(localStorage.getItem(recentKey)||'[]')}catch{}
+ const css=document.createElement('style');css.textContent=`
+ body[data-city-activity="off"] :is(.commandSkyNext,.commandSignalNext,.publicSignalNext,.publicBeaconsNext){display:none!important}
+ #idleOverlay .publicBeaconsNext{position:absolute;inset:0;pointer-events:none;overflow:hidden;opacity:.55}
+ #idleOverlay .publicBeaconsNext i{position:absolute;left:var(--beacon-x);bottom:43%;width:clamp(3px,.28vw,9px);height:clamp(5px,.45vw,14px);border-radius:1px;background:color-mix(in srgb,var(--ice,#dcecff) 80%,white);box-shadow:0 0 12px 3px color-mix(in srgb,var(--glow,#a8d7ef) 45%,transparent)}
+ #idleOverlay .publicSignalNext{color:var(--ice,#dcedff);font-size:clamp(11px,1.15vmin,17px);letter-spacing:.035em;margin-top:8px}
+ `;document.head.append(css);
+ const valid=()=>Array.isArray(recent)?recent.filter(t=>Number.isFinite(t)&&Date.now()-t>=0&&Date.now()-t<=15*60000).slice(-24):[];
+ function record(){if(personal||!enabled)return;recent=valid();recent.push(Date.now());recent=recent.slice(-24);try{localStorage.setItem(recentKey,JSON.stringify(recent))}catch{}}
+ let sky,label;
+ if(overlay&&!personal){
+  sky=document.createElement('div');sky.className='publicBeaconsNext';sky.setAttribute('aria-hidden','true');
+  label=document.createElement('p');label.className='publicSignalNext';overlay.append(sky);overlay.querySelector('header>div')?.append(label);
+  for(const x of [15,27,41,57,73,86]){const i=document.createElement('i');i.style.setProperty('--beacon-x',x+'%');sky.append(i)}
+  for(const id of ['tiles','games'])document.getElementById(id)?.addEventListener('click',e=>{if(!e.defaultPrevented&&e.target.closest('a[href]'))record()});
+  document.addEventListener('elysium:flashpoint-launch',record);
+  new MutationObserver(()=>{if(!overlay.hidden)draw()}).observe(overlay,{attributes:true,attributeFilter:['hidden']});
+ }
+ function draw(){
+  document.body.dataset.cityActivity=enabled?'on':'off';
+  if(!sky)return;recent=valid();
+  const count=recent.length,n=Math.min(6,count);
+  sky.hidden=!enabled||!n;
+  [...sky.children].forEach((e,i)=>e.hidden=i>=n);
+  label.textContent=count?count+' launcher open'+(count===1?'':'s')+' in the last 15 minutes · city lights':'City quiet · no recent launcher opens';
+ }
+ function place(){
+  const panel=personal?document.querySelector('#adminSettings [data-elysurfaces]'):document.querySelector('#settings [data-elysurfaces]');
+  if(!panel||panel.querySelector('[data-city-activity-toggle]'))return;
+  const l=document.createElement('label'),t=document.createElement('input');t.type='checkbox';t.checked=enabled;t.dataset.cityActivityToggle='';
+  t.onchange=()=>{enabled=t.checked;try{localStorage.setItem(setting,enabled?'on':'off');if(!enabled){recent=[];localStorage.removeItem(recentKey)}}catch{}draw()};
+  l.style.cssText='display:flex!important;align-items:center;gap:.65em;justify-content:flex-start;text-align:left;margin:.7em 0';t.style.cssText='width:auto!important;min-width:0!important;margin:0!important;flex:none';l.append(t,document.createTextNode(personal?' Live city activity lights (Haunt snapshot)':' Living city activity lights (local launcher opens only)'));panel.append(l);
+ }
+ if(personal)new MutationObserver(place).observe(document.getElementById('adminSettings'),{childList:true,subtree:true});place();draw();
+}
+if(document.body)attachLivingCityNext();
+/* Layout geometry is independent of palette, wallpaper and surface texture.
+ * Reuses the actual, ordered shortcuts rather than creating navigation clones. */
+(()=>{
+ 'use strict';
+ const KEYS=['tablet','xmb','dashboard','dock'],storage='elysium.layout.v1';
+ const names={tablet:'Tablet grid',xmb:'Cross media (XMB-inspired)',dashboard:'Console dashboard (Xbox-inspired)',dock:'Workstation dock (NeXT / Window Maker-inspired)'};
+ const descriptions={tablet:'Original equal-sized tablet icons.',xmb:'Horizontal categories with a vertical app list.',dashboard:'Console-style navigation rail with broad app panels.',dock:'Desktop app grid with a right-side utility dock.'};
+ function init(){
+  const main=document.querySelector('body>main'),privateSettings=document.getElementById('adminSettings'),publicSettings=document.getElementById('settings');
+  if(!main||(!privateSettings&&!publicSettings)||document.getElementById('elyLayoutNextCSS'))return;
+  let selected='tablet';try{const value=localStorage.getItem(storage);if(KEYS.includes(value))selected=value}catch{}
+  const grids=['tiles','games','adminTiles'].map(id=>document.getElementById(id)).filter(Boolean);
+  const style=document.createElement('style');style.id='elyLayoutNextCSS';
+  style.textContent=`
+  /* Picker is the only addition to the original tablet layout. */
+  [data-ely-layout-picker]{margin:.7em 0;padding:.6em .8em;border:1px solid var(--aeroEdge,#95cee955);border-radius:12px;min-width:0;box-sizing:border-box;text-align:left}
+  [data-ely-layout-picker] summary{cursor:pointer;color:var(--aeroInk,#edf5ff);font-weight:650;line-height:1.5;font-size:clamp(14px,2dvmin,24px)}
+  [data-ely-layout-picker] p{margin:.45em 0;color:var(--aeroMuted,#d6e2ec);font-size:clamp(12px,1.55dvmin,19px)}
+  .elyLayoutChoiceNext{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));align-items:stretch;gap:8px;margin-top:8px}
+  [data-ely-layout-picker] .elyLayoutChoiceNext button{display:grid;gap:.25em;align-content:start;justify-items:start;text-align:left;width:100%;min-width:0;max-width:100%;padding:clamp(8px,1vw,14px);font-size:clamp(13px,1.6dvmin,22px);line-height:1.22;height:auto!important;min-height:100%;white-space:normal}
+  [data-ely-layout-picker] button[aria-pressed="true"]{outline:2px solid var(--aeroFocus,#d0f7ff);outline-offset:-2px}
+  [data-ely-layout-picker] button:focus-visible,[data-ely-layout-picker] summary:focus-visible{outline:3px solid var(--aeroFocus,#d0f7ff)!important;outline-offset:1px}
+  .elyLayoutMiniNext{display:block;position:relative;width:100%;height:46px;background:color-mix(in srgb,var(--base,#111824) 82%,#293647);border:1px solid var(--aeroEdge,#9ccfea88);border-radius:7px;overflow:hidden;margin:0}
+  .elyLayoutMiniNext i{display:block;position:absolute;background:color-mix(in srgb,var(--ice,#b5e4f4) 50%,transparent);border-radius:2px}
+  .elyLayoutMiniNext[data-preview="tablet"] i{width:17%;height:26%;left:calc(10% + var(--x)*21%);top:calc(14% + var(--y)*43%)}
+  .elyLayoutMiniNext[data-preview="xmb"] i{width:15%;height:22%;left:calc(12% + var(--x)*22%);top:12%}
+  .elyLayoutMiniNext[data-preview="xmb"] i:nth-child(n+4){width:43%;height:13%;left:34%;top:calc(40% + var(--y)*17%)}
+  .elyLayoutMiniNext[data-preview="dashboard"] i{width:18%;height:14%;left:8%;top:calc(13% + var(--x)*22%)}
+  .elyLayoutMiniNext[data-preview="dashboard"] i:nth-child(n+4){width:26%;height:31%;left:calc(34% + var(--x)*30%);top:calc(13% + var(--y)*42%)}
+  .elyLayoutMiniNext[data-preview="dock"] i{width:17%;height:25%;left:calc(8% + var(--x)*22%);top:calc(15% + var(--y)*39%)}
+  .elyLayoutMiniNext[data-preview="dock"] i:nth-child(n+7){width:12%;height:18%;left:82%;top:calc(9% + var(--y)*22%)}
+  .elyLayoutChoiceNext small{font-size:.78em;margin:0;color:var(--aeroMuted,#dae4ee);letter-spacing:0;overflow-wrap:anywhere}
+  .elyLayoutChoiceNext span{font-weight:650;margin:0;display:block;width:100%;letter-spacing:0;overflow-wrap:anywhere}
+  #choices>[data-layout-private-theme]{display:none}
+  #choices[data-picker27="true"]>[data-layout-private-theme]{display:block}
+  /* Alternative arrangements: use actual focusable elements and preserve the
+     stock icon artwork, selected palette, texture and background. */
+  body:where([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"]) main{
+    --layoutIconNext:clamp(44px,9.2dvmin,168px);--layoutRowNext:calc(var(--layoutIconNext) + clamp(18px,2.4dvmin,42px));--layoutFontNext:clamp(14px,2.15dvmin,40px);
+    --layoutGapNext:clamp(7px,1.05dvmin,20px);--layoutEdgeNext:color-mix(in srgb,var(--ice,#cbecff) 46%,transparent);
+    --layoutFaceNext:var(--s37-face,var(--glass26,linear-gradient(145deg,#ffffff18,transparent),#132039));
+    --layoutFocusNext:var(--aeroFocus,var(--ice,#d6f4ff));
+    min-width:0!important;max-width:100vw!important;overflow:hidden!important
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main:has(>.alignedTiles28)>header nav>[id]:not([hidden]){
+    display:flex!important;flex-flow:row nowrap;align-items:center;justify-content:center;gap:clamp(5px,1dvmin,18px);
+    width:auto!important;min-width:0;height:auto!important;min-height:var(--tap25,42px);padding:clamp(7px,1dvmin,16px) clamp(9px,1.25dvmin,25px)!important;
+    font-size:0!important;white-space:nowrap;letter-spacing:0
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main:has(>.alignedTiles28)>header nav>[id]:not([hidden])::after{
+    content:attr(aria-label);position:static;display:block;font-size:clamp(12px,1.85dvmin,34px);font-weight:650;color:inherit;line-height:1.2;letter-spacing:.02em;min-width:0
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main:has(>.alignedTiles28)>header nav>[id]>svg{width:clamp(17px,2.8dvmin,54px)!important;height:clamp(17px,2.8dvmin,54px)!important;flex:none}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28{
+    align-content:start!important;justify-content:stretch!important;justify-items:stretch!important;align-items:stretch!important;
+    grid-template-rows:none!important;grid-auto-rows:var(--layoutRowNext)!important;gap:var(--layoutGapNext)!important;
+    overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;scrollbar-gutter:stable;scroll-padding-block:var(--layoutGapNext);
+    padding:var(--layoutGapNext)!important;min-height:0;min-width:0
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28>:is(a,button,.ytwrap):not([hidden]){
+    grid-row:auto!important;grid-column:auto!important;flex:none!important;width:100%!important;height:var(--layoutRowNext)!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;transform:none!important;
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]:not([hidden]){
+    --size:var(--layoutIconNext);position:relative;display:grid!important;grid-template-columns:var(--layoutIconNext) minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;align-content:center!important;align-items:center!important;justify-items:start!important;justify-content:stretch!important;
+    width:100%!important;height:var(--layoutRowNext)!important;min-width:0!important;max-width:100%!important;box-sizing:border-box;
+    padding:calc(var(--layoutGapNext)/2) var(--layoutGapNext)!important;gap:clamp(10px,1.5dvmin,28px)!important;text-align:left!important;font-size:0!important;letter-spacing:0!important;border:1px solid transparent!important;transform:none!important;line-height:1.2;
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]>*:first-child{
+    grid-column:1;grid-row:1;align-self:center!important;justify-self:center!important;margin:0!important;width:var(--layoutIconNext)!important;height:var(--layoutIconNext)!important;max-width:100%!important;flex:none!important;transform:none!important;
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption] :is(.title26,.tileLabel28,.adminName16,.adminSetup16){position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)!important;padding:0!important;margin:0!important;white-space:nowrap}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]::after{
+    content:attr(data-layout-caption)!important;display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;grid-column:2;grid-row:1;align-self:center;justify-self:stretch;position:static!important;inset:auto!important;translate:none!important;transform:none!important;width:auto!important;height:auto!important;max-width:100%;font-size:var(--layoutFontNext)!important;font-weight:650;line-height:1.3;letter-spacing:0!important;text-align:left!important;overflow:hidden;overflow-wrap:anywhere;background:none!important;box-shadow:none!important;border:0!important;border-radius:0!important;outline:none!important;color:var(--aeroInk,#edf5ff);text-shadow:0 2px 5px #0008;
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]:is(:focus,:hover){
+    outline:2px solid var(--layoutFocusNext)!important;outline-offset:-2px!important;border-color:var(--layoutEdgeNext)!important;transform:none!important
+  }
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]:is(:focus,:hover)>:first-child{outline:0!important;outline-offset:0!important;transform:none!important}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main #tiles.alignedTiles28>.ytwrap:not([hidden]){display:block!important;position:relative}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main #tiles.alignedTiles28>.ytwrap>a[data-layout-caption]{padding-right:calc(var(--tap25,42px) + var(--layoutGapNext))!important}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main #tiles.alignedTiles28>.ytwrap #more{right:6px;top:50%;translate:0 -50%;width:var(--tap25,42px);height:var(--tap25,42px);font-size:clamp(15px,2dvmin,33px)}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main #adminTiles.alignedTiles28>.empty26{grid-column:1/-1!important;width:auto!important;height:auto!important;justify-self:center;align-self:start;padding:1em;text-align:center}
+  /* XMB-like: the actual category buttons run across the top; the selected
+     category's ordered shortcuts form a single scrollable vertical column. */
+  body[data-elysium-layout="xmb"] main :is(#tiles,#games,#adminTiles).alignedTiles28:not([hidden]){display:grid!important;grid-template-columns:minmax(0,1fr)!important;width:min(100%,max(540px,62vw))!important;max-width:1820px!important;margin-left:auto!important;margin-right:auto!important;justify-self:center!important}
+  body[data-elysium-layout="xmb"] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]{background:transparent!important;box-shadow:none!important;border-radius:clamp(7px,1.1dvmin,18px)!important}
+  body[data-elysium-layout="xmb"] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]:is(:focus,:hover){background:var(--layoutFaceNext)!important;box-shadow:inset 0 1px #ffffff16!important}
+  body[data-elysium-layout="xmb"] main:has(>.alignedTiles28)>header nav{justify-self:center;border-color:var(--aeroEdge);max-width:100%}
+  /* Dashboard: a console rail and bevelled, horizontally labelled panels,
+     all coloured by the current theme instead of forcing a brand palette. */
+  body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>:is(#tiles,#games):not([hidden]),body[data-elysium-layout="dashboard"] main #adminTiles.alignedTiles28:not([hidden]){
+    display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;width:100%!important;max-width:100%!important
+  }
+  body[data-elysium-layout="dashboard"] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]{background:var(--layoutFaceNext)!important;border-color:var(--layoutEdgeNext)!important;border-radius:clamp(7px,.85dvmin,16px)!important;box-shadow:inset 0 1px #ffffff26,inset 3px 0 color-mix(in srgb,var(--ice,#b8e7f7) 49%,transparent),0 4px 10px #0005!important}
+  body[data-elysium-layout="dashboard"] main :is(#tiles,#games,#adminTiles).alignedTiles28 :is(a,button)[data-layout-caption]:is(:focus,:hover){outline:3px solid var(--layoutFocusNext)!important;outline-offset:-3px!important;box-shadow:inset 0 1px #ffffff52,inset 5px 0 var(--layoutFocusNext)!important}
+  @media(min-width:760px){
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28){grid-template-columns:minmax(150px,clamp(150px,20vw,630px)) minmax(0,1fr)!important;column-gap:clamp(15px,2.8vw,75px)!important;grid-template-rows:var(--elySearch30,minmax(0,auto)) minmax(0,1fr) var(--elyHistory30,0px) auto!important}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>header{grid-column:1!important;grid-row:1/5!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:clamp(15px,2.4dvmin,43px)!important;margin:0!important;padding:clamp(13px,1.8vw,48px)!important;border:1px solid var(--layoutEdgeNext);border-radius:clamp(12px,1.4dvmin,30px);background:var(--layoutFaceNext);box-shadow:inset 0 1px #ffffff27,0 14px 32px #0005;min-width:0;overflow:hidden}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>header>strong{font-size:clamp(15px,2.35dvmin,45px)!important;letter-spacing:.12em;text-align:center;white-space:nowrap;display:block}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>header>nav{display:flex!important;flex-direction:column!important;justify-content:flex-start!important;align-items:stretch!important;padding:0!important;gap:clamp(7px,1.2dvmin,28px)!important;width:100%!important;max-width:100%!important;border:0!important;background:none!important;box-shadow:none!important}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>header>nav>[id]:not([hidden]){justify-content:flex-start!important;white-space:normal;text-align:left;padding:clamp(9px,1.5dvmin,28px)!important}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>header>time{display:block!important;margin:auto 0 0!important;text-align:center;font-size:clamp(14px,2.6dvmin,48px);white-space:nowrap}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>:is(#search,#playSearch27){grid-column:2!important;grid-row:1!important;justify-self:stretch!important;width:100%!important;max-width:100%!important}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>:is(#tiles,#games){grid-column:2!important;grid-row:2!important;min-height:0!important}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>#adminView{grid-column:2!important;grid-row:1/4!important}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>.ehQuick{grid-column:2!important;grid-row:3!important;min-width:0;max-width:100%}
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>footer{grid-column:2!important;grid-row:4!important}
+  }
+  @media(min-width:1750px){body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>:is(#tiles,#games):not([hidden]),body[data-elysium-layout="dashboard"] main #adminTiles.alignedTiles28:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+  @media(max-width:759px){
+    body[data-elysium-layout="dashboard"] main:has(>.alignedTiles28)>:is(#tiles,#games):not([hidden]),body[data-elysium-layout="dashboard"] main #adminTiles.alignedTiles28:not([hidden]){grid-template-columns:minmax(0,1fr)!important}
+  }
+  @media(max-width:649px){
+    body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main:has(>.alignedTiles28)>header{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto;justify-items:center!important;gap:5px!important}
+    body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main:has(>.alignedTiles28)>header strong{grid-row:1;font-size:clamp(13px,3.3dvmin,21px)}
+    body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main:has(>.alignedTiles28)>header time{display:none!important}
+    body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main:has(>.alignedTiles28)>header nav{grid-row:2;max-width:100%!important;justify-content:center;overflow:hidden;flex-wrap:wrap!important;gap:5px!important;padding:5px!important}
+    body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main:has(>.alignedTiles28)>header nav>[id]:not([hidden]){padding:7px 8px!important}
+    body[data-elysium-layout="xmb"] main :is(#tiles,#games,#adminTiles).alignedTiles28{width:100%!important}
+  }
+  /* Workstation: actual utility buttons form the classic side dock; stock
+     responsive tiler measures the smaller central work area as usual. */
+  @media(min-width:760px){
+    body[data-elysium-layout="dock"] main:has(>.alignedTiles28){
+      grid-template-columns:minmax(0,1fr) max-content!important;
+      grid-template-rows:auto var(--elySearch30,max(var(--tap25,42px),40px)) minmax(0,1fr) var(--elyHistory30,0px)!important;
+      column-gap:clamp(13px,2vw,54px)!important
+    }
+    body[data-elysium-layout="dock"] main:has(>.alignedTiles28)>:is(header,#search,#playSearch27,#tiles,#games,#adminView,.ehQuick){grid-column:1!important}
+    body[data-elysium-layout="dock"] main:has(>.alignedTiles28)>footer{
+      grid-column:2!important;grid-row:1/5!important;
+      display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:flex-start!important;
+      align-self:center!important;justify-self:center!important;margin:0!important;padding:clamp(7px,1dvmin,20px)!important;gap:clamp(5px,.85dvmin,16px)!important;
+      width:max-content!important;max-width:100%!important;max-height:100%;min-height:0;overflow-x:hidden!important;overflow-y:auto!important;
+      border:1px solid color-mix(in srgb,var(--ice,#cbecff) 46%,transparent);
+      border-radius:clamp(4px,.5dvmin,10px)!important;box-shadow:inset 0 1px #ffffff35,inset 0 -2px #0007,0 8px 24px #0005;
+      background:var(--s37-face,var(--glass26,#182238b0))!important;
+    }
+    body[data-elysium-layout="dock"] main:has(>.alignedTiles28)>footer>button{
+      flex:none;min-width:var(--tap25,42px)!important;min-height:var(--tap25,42px)!important;
+      border:1px solid color-mix(in srgb,var(--ice,#cbecff) 42%,transparent)!important;
+      border-radius:clamp(3px,.38dvmin,8px)!important;
+      box-shadow:inset 0 1px #ffffff38,inset 0 -2px #0006!important
+    }
+    body[data-elysium-layout="dock"] main:has(>.alignedTiles28)>footer>button:focus-visible{
+      outline:3px solid var(--aeroFocus,var(--ice,#d6f4ff))!important;outline-offset:-3px!important
+    }
+  }
+  @media(max-width:759px){
+    body[data-elysium-layout="dock"] main:has(>.alignedTiles28)>footer{
+      border-radius:clamp(4px,1dvmin,8px)!important
+    }
+    body[data-elysium-layout="dock"] main:has(>.alignedTiles28)>footer>button{
+      border-radius:clamp(3px,.8dvmin,7px)!important
+    }
+  }
+  @media(forced-colors:active){body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 [data-layout-caption]:focus{outline:3px solid Highlight!important}}
+  `;
+  document.head.append(style);
+  function labelFor(tile){
+   const label=tile.getAttribute('aria-label')||tile.querySelector('.title26,.tileLabel28,.adminName16:not([hidden])')?.textContent||
+    [...tile.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent).join(' ')||tile.getAttribute('title');
+   return typeof label==='string'?label.replace(/\s+/g,' ').trim().slice(0,180):'';
+  }
+  function refreshLabels(){
+   if(selected==='tablet'||selected==='dock')return;
+   for(const grid of grids)for(const tile of grid.children){
+    const app=tile.matches('a[href],button:not(.empty26)')?tile:tile.matches('.ytwrap')?tile.querySelector('a[href]'):null;
+    if(!app)continue;
+    const name=labelFor(app);if(name&&app.dataset.layoutCaption!==name)app.dataset.layoutCaption=name;
+   }
+  }
+  const observer=new MutationObserver(refreshLabels),panels=[];
+  let storageWarning='';
+  function paint(){
+   document.body.dataset.elysiumLayout=selected;
+   for(const p of panels){
+    p.querySelector('summary').textContent='Layout · '+names[selected];
+    for(const b of p.querySelectorAll('[data-layout-option]'))b.setAttribute('aria-pressed',String(b.dataset.layoutOption===selected));
+    const live=p.querySelector('.layoutLiveNext');live.textContent=storageWarning;live.hidden=!storageWarning;
+   }
+   observer.disconnect();
+   if(selected==='xmb'||selected==='dashboard'){
+    refreshLabels();
+    for(const grid of grids)observer.observe(grid,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','title','hidden']});
+   }
+  }
+  function set(value){
+   if(!KEYS.includes(value))return;
+   selected=value;storageWarning='';
+   try{localStorage.setItem(storage,value)}catch{storageWarning='Layout changed for this session; browser storage was unavailable.'}
+   paint();
+  }
+  function make(privateTheme=false){
+   const detail=document.createElement('details');detail.dataset.elyLayoutPicker='';
+   if(privateTheme)detail.dataset.layoutPrivateTheme='';
+   const title=document.createElement('summary'),text=document.createElement('p'),choices=document.createElement('div'),status=document.createElement('p');
+   text.textContent='Choose how shortcuts are arranged. Your chosen palette, wallpaper, texture and shortcut order stay the same.';
+   choices.className='elyLayoutChoiceNext';choices.setAttribute('role','group');choices.setAttribute('aria-label','Launcher layout');
+   status.className='layoutLiveNext';status.setAttribute('role','status');status.hidden=true;
+   for(const value of KEYS){
+    const control=document.createElement('button');control.type='button';control.dataset.layoutOption=value;control.setAttribute('aria-label',names[value]);
+    const preview=document.createElement('i');preview.className='elyLayoutMiniNext';preview.dataset.preview=value;preview.setAttribute('aria-hidden','true');
+    const dots=value==='tablet'?8:value==='xmb'?6:value==='dock'?10:7;
+    for(let i=0;i<dots;i++){
+     const dot=document.createElement('i'),x=value==='dock'?i%3:value==='tablet'?i%4:value==='xmb'?(i<3?i:1):i<3?i:(i-3)%2,y=value==='dock'?(i<6?Math.floor(i/3):i-6):value==='tablet'?Math.floor(i/4):value==='xmb'?Math.max(0,i-3):i<3?0:Math.floor((i-3)/2);
+     dot.style.setProperty('--x',String(x));dot.style.setProperty('--y',String(y));preview.append(dot);
+    }
+    const caption=document.createElement('span'),description=document.createElement('small');
+    caption.textContent=names[value];description.textContent=descriptions[value];
+    control.append(preview,caption,description);control.addEventListener('click',()=>set(value));choices.append(control);
+   }
+   detail.append(title,text,choices,status);panels.push(detail);return detail;
+  }
+  if(publicSettings){
+   const p=make(),surface=publicSettings.querySelector('[data-elysurfaces]')||publicSettings.querySelector('#settingsContent');if(surface)surface.before(p);
+   const picker=document.getElementById('picker'),palettes=picker?.querySelector('#palettes');if(palettes)palettes.before(make());
+  }
+  if(privateSettings){
+   const panel=make();
+   const mount=()=>{const active=privateSettings.querySelector('[data-tab16="appearance"][aria-pressed="true"]'),body=active&&privateSettings.querySelector('.body16');
+    if(body&&panel.parentElement!==body)(body.querySelector('[data-elysurfaces]')||body.firstElementChild)?.before(panel);
+   };
+   new MutationObserver(mount).observe(privateSettings,{childList:true,subtree:true});mount();
+   const choices=document.getElementById('choices'),list=choices?.querySelector('#list');
+   if(list)list.before(make(true));
+  }
+  document.addEventListener('elysium:set-layout',event=>set(event.detail));
+  paint();
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+
+// A preset is only a convenient pairing; all geometry and texture choices
+// remain independently adjustable, and no preset replaces a wallpaper.
+function attachQuickLooksNext(){
+ const personal=document.querySelector('#adminSettings'),pub=document.querySelector('#settings');
+ if(!personal&&!pub)return;
+ const choices=[
+ ['aero','Classic Elysium','tablet','dark-aero'],
+ ['xmb','PSP / PS3 · Cross Media','xmb','console-xmb'],
+ ['xbox','Original Xbox · Reactor','dashboard','console-xbox'],
+ ['hoenn','Hoenn · Emerald menu','xmb','game-emerald'],
+ ['sinnoh-blue','Sinnoh · Diamond menu','xmb','game-diamond'],
+ ['sinnoh-rose','Sinnoh · Pearl menu','xmb','game-pearl'],
+ ['ctos','ctOS · Operations dashboard','dashboard','game-ctos'],
+ ['dedsec','DedSec · Network console','dashboard','game-dedsec'],
+ ['cyber','Night City · Cyberpunk HUD','dashboard','game-cyber-red'],
+ ['winamp','Winamp · Classic player','dock','player-classic'],
+ ['enlightenment','Enlightenment · Slate workstation','dock','desktop-e17'],
+ ['next','NeXT / Window Maker · Workstation','dock','desktop-windowmaker'],
+ ];
+ const css=document.createElement('style');css.textContent='[data-ely-quick-look]{margin:.7em 0;padding:.6em .8em;border:1px solid var(--aeroEdge,#95cee955);border-radius:12px;min-width:0;box-sizing:border-box;text-align:left}[data-ely-quick-look] summary{cursor:pointer;font-weight:650;font-size:clamp(14px,2dvmin,24px);line-height:1.5}[data-ely-quick-look] p{margin:.45em 0;color:var(--aeroMuted,#c5d6e8);font-size:clamp(12px,1.55dvmin,18px)}.quickLooksControlsNext{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.quickLooksControlsNext select{min-width:0;max-width:100%;flex:1 1 220px;min-height:42px}.quickLooksControlsNext button{min-height:42px;white-space:normal}';
+ document.head.append(css);
+ const panels=[];
+ const matched=()=>choices.find(row=>row[2]===(document.body.dataset.elysiumLayout||'tablet')&&row[3]===(document.body.dataset.texture37||'dark-aero'));
+ function update(){const row=matched();for(const panel of panels)panel.querySelector('summary').textContent='Quick look · '+(row?row[1]:'Custom combination')}
+ function make(){
+  const section=document.createElement('details');section.dataset.elyQuickLook='';
+  // Explicit spelling for the selector used by CSS and tests.
+  section.setAttribute('data-ely-quick-look','');
+  const summary=document.createElement('summary'),msg=document.createElement('p'),row=document.createElement('div');
+  msg.textContent='Apply a matching layout and texture together. Palette and wallpaper remain exactly as they are; change either setting independently afterward.';
+  const select=document.createElement('select');select.setAttribute('aria-label','Quick look preset');const first=new Option('Choose a look…','');first.disabled=true;select.add(first);
+  for(const [id,label] of choices)select.add(new Option(label,id));select.value=matched()?.[0]||'';
+  const apply=document.createElement('button');apply.type='button';apply.textContent='Apply look';apply.disabled=!select.value;
+  select.onchange=()=>apply.disabled=!select.value;
+  const status=document.createElement('p');status.setAttribute('role','status');
+  apply.onclick=()=>{const preset=choices.find(r=>r[0]===select.value);if(!preset)return;
+   document.dispatchEvent(new CustomEvent('elysium:set-layout',{detail:preset[2]}));
+   document.dispatchEvent(new CustomEvent('elysium:set-texture',{detail:preset[3]}));
+   status.textContent='Applied '+preset[1]+'. Palette and wallpaper kept.';update();
+  };
+  row.className='quickLooksControlsNext';row.append(select,apply);section.append(summary,msg,row,status);panels.push(section);update();return section;
+ }
+ if(pub){for(const target of [pub,document.querySelector('#picker')]){const first=target?.querySelector('[data-ely-layout-picker]')||target?.querySelector('[data-elysurfaces]');if(first)first.before(make())}}
+ if(personal){
+  const panel=make();const mount=()=>{const active=personal.querySelector('[data-tab16="appearance"][aria-pressed="true"]'),body=active&&personal.querySelector('.body16');
+   if(body&&panel.parentElement!==body)(body.querySelector('[data-ely-layout-picker]')||body.querySelector('[data-elysurfaces]')||body.firstElementChild)?.before(panel);
+  };
+  new MutationObserver(mount).observe(personal,{childList:true,subtree:true});mount();
+ }
+ new MutationObserver(update).observe(document.body,{attributes:true,attributeFilter:['data-texture37','data-elysium-layout']});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',attachQuickLooksNext,{once:true});else attachQuickLooksNext();
+
+/* TV calibration and couch controls. No system action is triggered from file://;
+ * the native helper provides an authenticated, explicit system controls page. */
+function attachTVControlsNext(){
+ const settings=document.getElementById('adminSettings')||document.getElementById('settings');
+ const main=document.querySelector('body>main');if(!settings||!main||document.getElementById('elyCouchQuick'))return;
+ const personal=settings.id==='adminSettings',key='elysium.couch.calibration.v1';
+ const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'{}')}catch{return {}}};
+ const bound=(v,min,max,d)=>Number.isFinite(v)?Math.max(min,Math.min(max,v)):d;
+ const clean=v=>({safe:bound(v?.safe,0,8,0),scale:bound(v?.scale,85,115,100),dead:bound(v?.dead,35,90,65),quick:Number.isInteger(v?.quick)&&v.quick>=0&&v.quick<64?v.quick:null});
+ let draft=clean(read()),capture=false,timer=0,held=0,triggered=false;
+ let firstRun=false;try{firstRun=!!window.ElysiumFirstRunCalibration&&localStorage.getItem(key)===null}catch{}
+ const make=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n};
+ const btn=(text,fn)=>{const n=make('button',text);n.type='button';n.onclick=fn;return n};
+ const css=make('style');css.textContent=`
+ body[data-couch-calibrated] {zoom:var(--couch-scale,1)}
+ body[data-couch-calibrated] > main{box-sizing:border-box!important;height:calc(100dvh / var(--couch-scale,1))!important;border:solid transparent!important;border-width:var(--couch-safe-y,0px) var(--couch-safe-x,0px)!important;max-width:calc(100vw / var(--couch-scale,1))!important}
+ #elyCouchQuick,#elyTVCalibration{width:min(92vw,650px);max-width:calc(94vw / var(--couch-scale,1));max-height:calc(91dvh / var(--couch-scale,1));padding:clamp(14px,2.5vmin,26px);box-sizing:border-box;border:1px solid var(--aeroEdge,#9ed5ef88);border-radius:18px;background:linear-gradient(150deg,#ffffff20,transparent 53%),color-mix(in srgb,var(--base,#101b2b) 94%,#000);color:var(--aeroInk,#f1f8ff);overflow:auto;box-shadow:inset 0 1px #ffffff4a,0 20px 60px #0008}
+ :is(#elyCouchQuick,#elyTVCalibration)::backdrop{background:#04070db0}
+ :is(#elyCouchQuick,#elyTVCalibration) h2{margin:0 0 12px;font-size:clamp(20px,3vmin,34px)}
+ :is(#elyCouchQuick,#elyTVCalibration) p{font-size:clamp(14px,1.8vmin,20px);line-height:1.45}
+ .couchControlsNext{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));margin-block:12px}
+ .couchControlsNext button{min-height:46px;padding:10px;white-space:normal;border:1px solid var(--aeroEdge,#afdfff88);border-radius:10px;background:linear-gradient(#ffffff24,transparent 48%,#0004 49%,#0002),var(--aeroTint,#607ea6);color:inherit}
+ #elyTVCalibration label{display:grid;gap:6px;margin-block:10px}
+ #elyTVCalibration input{width:100%;accent-color:var(--ice,#b0e7f0)}
+ #elyCouchQuick button:focus-visible,#elyTVCalibration :is(button,input):focus-visible{outline:3px solid var(--ice,#c3f4ff)!important;outline-offset:-3px!important}
+ `;document.head.append(css);
+ function apply(){const b=document.body;b.style.setProperty('--couch-scale',String(draft.scale/100));b.style.setProperty('--couch-safe-x',draft.safe+'vw');b.style.setProperty('--couch-safe-y',draft.safe+'vh');b.toggleAttribute('data-couch-calibrated',draft.safe!==0||draft.scale!==100);b.dataset.couchDeadzone=String(draft.dead/100)}
+ function save(){try{localStorage.setItem(key,JSON.stringify(draft))}catch{}apply()}
+ apply();
+ const quick=make('dialog'),cal=make('dialog');quick.id='elyCouchQuick';cal.id='elyTVCalibration';
+ quick.setAttribute('aria-label','Couch quick menu');cal.setAttribute('aria-label','TV and controller calibration');
+ const qa=make('div'),ca=make('div');qa.className=ca.className='couchControlsNext';
+ const system=()=>{window.open('http://127.0.0.1:'+(personal?17661:17660)+'/couch','_blank','noopener,noreferrer')};
+ const closeAll=()=>{document.dispatchEvent(new Event('elysium:keyboard-close'));[...document.querySelectorAll('dialog:modal')].reverse().forEach(d=>d.close());document.getElementById('watch')?.click()};
+ const openCal=()=>{if(quick.open)quick.close();draft=clean(read());syncFields();apply();if(!cal.open)cal.showModal();cal.querySelector('input')?.focus()};
+ qa.append(btn('Home',closeAll),btn('Volume & sleep timer',system),btn('Display calibration',openCal),btn('Motion settings',()=>{quick.close();document.getElementById('setup')?.click()}),btn('Close',()=>quick.close()));
+ const help=make('p','Hold Start/Menu on a standard controller, or press Ctrl+Alt+E. Volume and sleep use the local launcher helper.');quick.append(make('h2','Quick controls'),help,qa);
+ const info=make('p','Fit the controls comfortably inside the TV picture. If edges are cut off, increase Safe area. Smaller or larger interface scales leave the wallpaper untouched.');cal.append(make('h2','TV calibration'),info);
+ const fields={};
+ for(const [name,label,min,max,step] of [['safe','Safe area (% per edge)',0,8,1],['scale','Interface scale (%)',85,115,5],['dead','Stick dead zone (%)',35,90,5]]){
+  const wrap=make('label'),title=make('span',label),input=make('input'),out=make('output');input.type='range';input.min=min;input.max=max;input.step=step;input.setAttribute('aria-label',label);wrap.append(title,input,out);cal.append(wrap);fields[name]={input,out};
+  input.oninput=()=>{draft[name]=Number(input.value);out.textContent=input.value+'%';apply()};
+ }
+ const status=make('p','');status.setAttribute('role','status');
+ if(personal){fields.dead.input.title='Applies to custom-mapped controllers. The legacy standard controller uses its original dead zone.';cal.append(make('p','Custom controller dead zone is adjustable. Standard controllers on older private installs use their original threshold.'))}
+ const ownPads=()=>{try{return Array.from(navigator.getGamepads?.()||[]).filter(p=>p?.connected)}catch{return []}};
+ function mappedButtons(p){try{const m=JSON.parse(localStorage.getItem('elysium.controller.mapping.v1')||'{}')['pad:'+p.id+'|'+p.buttons.length+'|'+p.axes.length];return new Set(Array.isArray(m)?m.filter(x=>Number.isInteger(x.b)).map(x=>x.b):[])}catch{return new Set()}}
+ const map=btn('Map spare Quick Menu button',()=>{if(!ownPads().some(p=>p.mapping!=='standard')){status.textContent='Connect a custom controller first.';return}capture=true;held=0;triggered=true;status.textContent='Release every button, then press an unused button.';sync()});
+ ca.append(map,btn('Reset',()=>{draft=clean({});syncFields();apply()}),btn('Save',()=>{save();cal.close()}),btn('Cancel',()=>cal.close()));
+ cal.append(status,ca);document.body.append(quick,cal);
+ function syncFields(){for(const [name,{input,out}] of Object.entries(fields)){input.value=draft[name];out.textContent=draft[name]+'%'}status.textContent=draft.quick===null?'Custom quick button: not mapped':'Custom quick button: '+(draft.quick+1)}
+ cal.addEventListener('close',()=>{capture=false;if(firstRun){firstRun=false;try{if(localStorage.getItem(key)===null)localStorage.setItem(key,JSON.stringify(clean({})))}catch{}}draft=clean(read());apply()});
+ function show(){if(quick.open){quick.close();return}if(cal.open||document.querySelector('dialog:modal'))return;
+  document.activeElement?.dispatchEvent(new KeyboardEvent('keydown',{key:'Shift',bubbles:true,cancelable:true}));quick.showModal();qa.querySelector('button')?.focus()}
+ document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.altKey&&e.code==='KeyE'){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)show()}},true);
+ document.addEventListener('elysium:couch-open',show);
+ function tick(sample=null){
+  clearTimeout(timer);timer=0;
+  if(document.hidden||!document.hasFocus()){held=0;triggered=false;return}
+  const pads=Array.isArray(sample)?sample:ownPads();if(!pads.length){held=0;triggered=false;return}
+  if(capture){
+   const p=pads.find(p=>p.mapping!=='standard');
+   const pressed=p?.buttons.flatMap((b,i)=>b.pressed||b.value>.75?[i]:[])||[];
+   if(!pressed.length)triggered=false;
+   if(!triggered&&pressed.length===1){triggered=true;if(pressed[0]>=64||mappedButtons(p).has(pressed[0]))status.textContent='Choose an unused button.';else{draft.quick=pressed[0];capture=false;syncFields();status.textContent+=' · Save to enable.'}}
+  }else{
+   const p=pads.find(p=>p.mapping==='standard')||pads.find(p=>p.mapping!=='standard'),i=p.mapping==='standard'?9:draft.quick;
+   const on=i!==null&&(p.mapping==='standard'||!mappedButtons(p).has(i))&&!!p.buttons[i]?.pressed;
+   if(!on){held=0;triggered=false}else if(!held){held=performance.now()}else if(!triggered&&performance.now()-held>=650){triggered=true;show()}
+  }
+  // Standard private pads retain their legacy independent handler. Every
+  // other pad is already sampled by attachControllerNext; no second poll.
+  if(personal&&!pads.some(p=>p.mapping!=='standard'))timer=setTimeout(tick,120);
+ }
+ window.ElysiumCouchSample=tick;
+ function sync(){clearTimeout(timer);timer=0;tick()}
+ for(const e of ['gamepadconnected','gamepaddisconnected','focus','blur'])addEventListener(e,sync);
+ document.addEventListener('visibilitychange',sync);
+ function place(){const grid=settings.querySelector('[data-settings-tools40] .toolGrid40');if(grid&&!grid.querySelector('[data-tv-calibration]')){const b=btn('TV & controller calibration',openCal);b.dataset.tvCalibration='';grid.append(b);const q=btn('Couch quick menu',()=>{settings.close();show()});q.dataset.couchQuick='';grid.append(q)}}
+ if(personal)new MutationObserver(place).observe(settings,{childList:true,subtree:true});place();
+ // Existing private controller Back invokes switchView(false) when custom
+ // dialogs are open. Preserve the normal action outside these dialogs.
+ if(personal&&typeof switchView==='function'){const old=switchView;switchView=function(view,...args){if(view===false&&(cal.open||quick.open)){(cal.open?cal:quick).close();return}return old.call(this,view,...args)}}
+ sync();
+ if(firstRun){const start=()=>{if(!document.querySelector('dialog:modal'))openCal()};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else setTimeout(start,0)}
+}
+if(document.body)attachTVControlsNext();
+// Repair Center: opens a validated native helper page, never performs repairs
+// from file-origin JS; desktop helper owns its same-origin confirmation form.
+(()=>{
+ const personal=document.querySelector('#adminSettings'),pub=document.querySelector('#settings');
+ if(!personal&&!pub)return;
+ const mount=()=>{
+  const grid=(personal||pub).querySelector('[data-settings-tools40] .toolGrid40');
+  if(!grid||grid.querySelector('[data-ely-repair-center]'))return;
+  const action=document.createElement('button');
+  action.type='button';action.dataset.elyRepairCenter='';action.textContent='Repair Center';
+  action.title='Check launcher, browser, Helper and Play setup; repair known missing files without replacing your settings.';
+  action.addEventListener('click',()=>window.open('http://127.0.0.1:'+(personal?17661:17660)+'/repair','_blank','noopener,noreferrer'));
+  grid.append(action);
+ };
+ if(personal)new MutationObserver(mount).observe(personal,{childList:true,subtree:true});
+ mount();
+})();
+// Optional Wake-on-LAN UI: the launcher only opens a native form. It never
+// knows or transmits the gaming PC's MAC/address, and never wakes on startup.
+(()=>{
+ const personal=document.querySelector('#adminSettings'),pub=document.querySelector('#settings');
+ if(!personal&&!pub)return;
+ const url='http://127.0.0.1:'+(personal?17661:17660)+'/wol';
+ const mount=()=>{
+  const grid=(personal||pub).querySelector('[data-settings-tools40] .toolGrid40');
+  if(!grid||grid.querySelector('[data-ely-wol]'))return;
+  const b=document.createElement('button');b.type='button';b.dataset.elyWol='';
+  b.textContent='Wake gaming PC';b.title='Configure and manually wake a PC on your current home LAN';
+  b.addEventListener('click',()=>window.open(url,'_blank','noopener,noreferrer'));grid.append(b);
+ };
+ if(personal)new MutationObserver(mount).observe(personal,{childList:true,subtree:true});mount();
+ const games=document.getElementById('games');
+ if(!games)return;
+ function showPlay(){
+  if(window.ElysiumWakePlay!==true||games.querySelector('[data-ely-wol-tile]'))return;
+  const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';
+  a.className='tile26';a.dataset.elyWolTile='';a.setAttribute('aria-label','Wake gaming PC');a.title='Wake gaming PC';
+  const icon=document.createElement('span'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','tileGlyph36');svg.style.cssText='width:56%;height:56%;color:var(--ice,#ddf4ff)';svg.setAttribute('aria-hidden','true');
+  path.setAttribute('d','M4 4h16v11H4z M8 20h8 M12 15v5 M13 5l-3 5h4l-3 4');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.7');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');
+  svg.append(path);icon.append(svg);const title=document.createElement('span');title.className='title26';title.textContent='Wake gaming PC';a.append(icon,title);games.append(a);
+ }
+ const state=document.createElement('script');state.src='wol-play-state.js';state.async=true;
+ state.onload=()=>{if(window.ElysiumWakePlay===true){showPlay();new MutationObserver(showPlay).observe(games,{childList:true})}state.remove()};
+ state.onerror=()=>state.remove();document.head.append(state);
+})();
+
+// The optional appliance mode is separate from normal playback and settings.
+(()=>{
+ const settings=document.getElementById('adminSettings')||document.getElementById('settings');if(!settings)return;
+ const personal=settings.id==='adminSettings';if(personal)document.title='Elysium — Personal';
+ function place(){
+  const grid=settings.querySelector('[data-settings-tools40] .toolGrid40');if(!grid||grid.querySelector('[data-ely-appliance]'))return;
+  const b=document.createElement('button');b.type='button';b.textContent='TV appliance mode';b.dataset.elyAppliance='';
+  b.onclick=()=>window.open('http://127.0.0.1:'+(personal?17661:17660)+'/appliance','_blank','noopener,noreferrer');grid.append(b);
+ }
+ if(personal)new MutationObserver(place).observe(settings,{childList:true,subtree:true});place();
+})();
+// Shared Play game library entry. Native helper scans only after a user opens
+// this page and presses Find local games; no file-origin discovery or polling.
+(()=>{
+ const play=document.getElementById('play'),footer=document.querySelector('body>main footer');
+ if(!play||!footer||document.getElementById('elyGameLibrary'))return;
+ const personal=!!document.getElementById('adminSettings');
+ const button=document.createElement('button');button.type='button';button.id='elyGameLibrary';button.className='iconOnly23';
+ button.title='Local game library';button.setAttribute('aria-label','Local game library');
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+ path.setAttribute('d','M3 7h18v13H3z M5 4h14 M10 11v5 M7.5 13.5h5 M16 12h.1 M18 15h.1');
+ path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');
+ path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);button.append(svg);
+ button.addEventListener('click',()=>window.open('http://127.0.0.1:'+(personal?17661:17660)+'/library','_blank','noopener,noreferrer'));
+ const sync=()=>{button.hidden=play.getAttribute('aria-pressed')!=='true';button.style.display=button.hidden?'none':''};
+ footer.append(button);new MutationObserver(sync).observe(play,{attributes:true,attributeFilter:['aria-pressed']});sync();
+})();
+
+// Device-local media queue, independent of navigation command expiry.
+(()=>{
+ const main=document.querySelector('body>main'),footer=main?.querySelector('footer');if(!footer)return;
+ const personal=!!document.getElementById('adminSettings');let queue=[],fingerprint='';
+ const make=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n};
+ const btn=(name,fn)=>{const b=make('button',name);b.type='button';b.onclick=fn;return b};
+ const activeInput=()=>[...main.querySelectorAll('#playSearch27 input[type=search],#search input')].find(e=>!e.disabled&&e.getClientRects().length&&!e.closest('[hidden],[inert]'));
+ function search(text){const input=activeInput();if(!input||document.querySelector('dialog:modal'))return false;input.value=text.slice(0,input.maxLength>0?input.maxLength:180);input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();return true}
+ document.addEventListener('elysium:companion-text',e=>{if(!document.hidden&&document.hasFocus()&&typeof e.detail==='string'&&e.detail.trim()&&!/[\x00-\x1f]/.test(e.detail))search(e.detail)});
+ const dlg=make('dialog');dlg.id='elyCompanionQueue';dlg.setAttribute('aria-label','Companion media queue');
+ const list=make('div');list.className='elyCompanionList';const caption=make('p','Items added from your phone. Choose one when you are ready. Nothing starts automatically.');
+ const controls=make('div');controls.className='couchControlsNext';controls.append(btn('Manage queue',()=>window.open('http://127.0.0.1:'+(personal?17661:17660)+'/remote','_blank','noopener,noreferrer')),btn('Close',()=>dlg.close()));
+ dlg.append(make('h2','Media queue'),caption,list,controls);document.body.append(dlg);
+ const style=make('style');style.textContent='#elyCompanionQueue{width:min(92vw,740px);max-height:84dvh;box-sizing:border-box;padding:clamp(14px,2.5vmin,26px);border:1px solid var(--aeroEdge,#9ccce977);border-radius:18px;color:var(--aeroInk,#eef7ff);background:linear-gradient(145deg,#ffffff1c,transparent 55%),var(--deep26,#101a2b);overflow:auto}#elyCompanionQueue::backdrop{background:#04070db0}#elyCompanionQueue h2{margin:0 0 12px}#elyCompanionQueue p{line-height:1.4}.elyCompanionList{display:grid;gap:8px}.elyCompanionList button{min-height:44px;text-align:left;padding:10px;overflow-wrap:anywhere}#elyCompanionQueue button:focus-visible{outline:2px solid var(--ice,#b0e7f0)!important;outline-offset:-3px!important}';
+ document.head.append(style);
+ const icon=btn('',()=>{if(!document.querySelector('dialog:modal')){dlg.showModal();dlg.querySelector('button')?.focus()}});
+ icon.id='elyCompanionQueueButton';icon.className='iconOnly23';icon.dataset.elyQueue='[]';icon.title='Companion media queue';icon.setAttribute('aria-label','Companion media queue');
+ icon.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 5h18M3 10h12M3 15h9M3 20h9M17 14v7m-3-3.5h6"/></svg>';icon.hidden=true;footer.append(icon);
+ const sync=raw=>{
+  if(!Array.isArray(raw))return;
+  const rows=[];
+  for(const item of raw.slice(0,20)){
+   if(!item||typeof item.id!=='string'||typeof item.title!=='string'||!item.title.trim()||item.title.length>100)continue;
+   let url='';if(item.url){try{const u=new URL(item.url);if(!['https:','http:'].includes(u.protocol)||u.username||u.password)continue;url=u.href}catch{continue}}
+   rows.push({id:item.id,title:item.title,url});
+  }
+  const next=JSON.stringify(rows);if(next===fingerprint)return;
+  fingerprint=next;queue=rows;icon.hidden=!queue.length;icon.dataset.elyQueue=next;
+  icon.setAttribute('aria-label','Companion media queue ('+queue.length+')');
+  list.replaceChildren(...queue.map(item=>btn((item.url?'Open · ':'Search · ')+item.title,()=>{
+   dlg.close();
+   if(item.url){window.open(item.url,'_blank','noopener,noreferrer');return}
+   document.getElementById('watch')?.click();if(search(item.title))activeInput()?.form?.requestSubmit();
+  })));
+  if(!queue.length){const p=make('p','No queued titles.');list.append(p)}
+ };
+ document.addEventListener('elysium:companion-queue',e=>sync(e.detail));
+ document.addEventListener('elysium:companion-search',e=>{if(typeof e.detail!=='string'||!e.detail.trim()||e.detail.length>100)return;document.querySelector('#elyHistoryDialog[open]')?.close();document.getElementById('watch')?.click();if(search(e.detail))activeInput()?.form?.requestSubmit()});
+ if(personal&&typeof switchView==='function'){const old=switchView;switchView=function(view,...args){if(view===false&&dlg.open){dlg.close();return}return old.call(this,view,...args)}}
+})();
+
+// Backward-compatible replacement of the legacy personal default Peacock tile.
+// Custom shortcuts (even Peacock or Channel Surfer) and all history/usage keys
+// remain intact. The original default is constructed by v17 before this script.
+(()=>{
+ const grid=document.getElementById('tiles');
+ if(!grid||!document.getElementById('adminSettings'))return;
+ const mount=()=>{
+  for(const a of Array.from(grid.children)){
+   if(!a.matches('a.peacock17[data-service="peacock"]:not([data-custom])')||
+      a.getAttribute('href')!=='https://www.peacocktv.com/watch/home')continue;
+   a.classList.remove('peacock17');a.classList.add('channelSurferNext');
+   a.dataset.service='channelsurfer';a.href='https://channelsurfer.tv/';
+   a.title='Channel Surfer';a.setAttribute('aria-label','Channel Surfer');
+   a.style.setProperty('--bg','#20596a');
+   const icon=document.createElement('div');icon.className='symbol channelSurferIconNext';
+   icon.setAttribute('aria-hidden','true');
+   icon.style.cssText='display:grid;place-items:center;background:linear-gradient(155deg,#d9fcff25,transparent 50%),radial-gradient(ellipse at 23% 9%,#245d75,#0a2332 68%);color:#e8faff';
+   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+   svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+   svg.style.cssText='width:62%;height:62%;color:color-mix(in srgb,#fff 77%,var(--ice,#a8e8de))';
+   path.setAttribute('d','M8 3l4 4 4-4M5 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm3 14h8M5 14c3 0 3-3 6-3s4 3 7 3m-13 2c3 0 3-3 6-3s4 3 7 3');
+   path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.55');
+   path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');
+   svg.append(path);icon.append(svg);a.replaceChildren(icon,document.createTextNode('Channel Surfer'));
+  }
+ };
+ mount();new MutationObserver(mount).observe(grid,{childList:true});
+})();
+
+// Share appearance only. No shortcuts, service addresses, Wi-Fi, accounts,
+// usage or history enter this schema, even when a private edition exports it.
+(function(){
+ 'use strict';
+ const key='elysium.workshop.palette.v1',modeKey='elysium.wallpaper.source.v1',imageKey='elysium.wallpaper.image.v1',adaptiveKey='elysium.wallpaper.adaptive.v1';
+ const colors=['base','left','right','ice','glow'],layouts=['tablet','xmb','dashboard','dock'],effects=['adaptive','low','balanced','still'];
+ const HEX=/^#[0-9a-f]{6}$/i,ID=/^[a-z0-9-]{1,60}$/i,MAX=2200000;
+ const safeName=v=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,80):'';
+ const read=k=>{try{return localStorage.getItem(k)}catch{return null}};
+ const json=k=>{try{return JSON.parse(read(k)||'null')}catch{return null}};
+ function paletteValid(p){return p&&typeof p==='object'&&colors.every(k=>typeof p[k]==='string'&&HEX.test(p[k]))}
+ function imageDimensions(encoded){
+  if(typeof encoded!=='string'||encoded.length>2000000||!/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(encoded))throw Error('Only a small JPEG or WebP still can be shared.');
+  const b=atob(encoded.split(',')[1]),u=i=>b.charCodeAt(i)||0;
+  let w=0,h=0;
+  if(encoded.startsWith('data:image/webp')){
+   if(b.slice(0,4)!=='RIFF'||b.slice(8,12)!=='WEBP')throw Error('Invalid WebP header.');
+   for(let at=12;at+8<=b.length;){
+    const tag=b.slice(at,at+4),n=(u(at+4)|u(at+5)<<8|u(at+6)<<16|u(at+7)<<24)>>>0,p=at+8;
+    if(n>b.length-p)throw Error('Invalid WebP chunk.');
+    if(tag==='VP8X'&&n>=10){if(u(p)&2)throw Error('Animated wallpapers cannot be imported as stills.');w=1+u(p+4)+(u(p+5)<<8)+(u(p+6)<<16);h=1+u(p+7)+(u(p+8)<<8)+(u(p+9)<<16);break}
+    if(tag==='VP8L'&&n>=5&&u(p)===0x2f){w=1+(u(p+1)|((u(p+2)&0x3f)<<8));h=1+((u(p+2)>>6)|u(p+3)<<2|(u(p+4)&15)<<10);break}
+    if(tag==='VP8 '&&n>=10&&u(p+3)===0x9d&&u(p+4)===1&&u(p+5)===0x2a){w=(u(p+6)|u(p+7)<<8)&0x3fff;h=(u(p+8)|u(p+9)<<8)&0x3fff;break}
+    at=p+n+(n&1);
+   }
+  }else{
+   if(u(0)!==0xff||u(1)!==0xd8)throw Error('Invalid JPEG header.');
+   for(let at=2;at+8<b.length;){
+    if(u(at)!==0xff)break;
+    while(u(at)===0xff)at++;
+    const marker=u(at++),n=(u(at)<<8)|u(at+1);
+    if(n<2||at+n>b.length||marker===0xda)break;
+    if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)&&n>=7){h=(u(at+3)<<8)|u(at+4);w=(u(at+5)<<8)|u(at+6);break}
+    at+=n;
+   }
+  }
+  if(!w||!h||w>3840||h>2160)throw Error('Wallpaper dimensions must be no more than 3840 × 2160.');
+  return [w,h];
+ }
+ function validate(record){
+  if(!record||record.format!=='elysium.appearance.v1'||record.version!==1)throw Error('Not an Elysium appearance workshop file.');
+  const t=record.look;
+  if(!t||typeof t.theme!=='string'||!ID.test(t.theme)||!paletteValid(t.palette)||!Object.hasOwn(window.ElysiumSurfaceCatalog||{},t.texture)||!layouts.includes(t.layout))throw Error('The palette, texture or layout is invalid or unsupported.');
+  const clean={theme:t.theme,palette:Object.fromEntries(colors.map(k=>[k,t.palette[k].toLowerCase()])),texture:t.texture,layout:t.layout};
+  if(effects.includes(t.effects))clean.effects=t.effects;
+  if(['off','ribbon','aurora','stars','rain'].includes(t.motion))clean.motion=t.motion;
+  if(typeof t.motionOpacity==='number'&&t.motionOpacity>=.1&&t.motionOpacity<=.8)clean.motionOpacity=t.motionOpacity;
+  if(['auto','compact','uhd'].includes(t.wallpaperDetail19))clean.wallpaperDetail19=t.wallpaperDetail19;
+  const w=record.wallpaper||{};
+  if(w.mode==='image'){imageDimensions(w.image);return {name:safeName(record.name)||'Shared appearance',look:clean,wallpaper:{mode:'image',image:w.image,adaptive:w.adaptive===true}}}
+  if(w.mode!==undefined&&w.mode!=='theme')throw Error('An appearance file cannot contain wallpaper paths or external renderers.');
+  return {name:safeName(record.name)||'Shared appearance',look:clean,wallpaper:{mode:'theme',adaptive:false}};
+ }
+ const personal=!!document.getElementById('adminSettings');
+ function settings(){
+  if(personal){try{if(typeof prefs!=='undefined')return prefs}catch{}return json('hauntTV')||{}}
+  return (json('elysium.public.profile.v1')||window.ElysiumSetup||{}).settings||{};
+ }
+ function snapshot(name,includeImage){
+  const p=window.ElysiumGlance.colors();
+  const hex=a=>'#'+a.map(n=>Math.round(n).toString(16).padStart(2,'0')).join('');
+  const s=settings(),palette=Object.fromEntries(colors.map(k=>[k,hex(p[k])]));
+  const look={theme:document.body.dataset.theme||'abyss',palette,texture:document.body.dataset.texture37||'dark-aero',layout:document.body.dataset.elysiumLayout||'tablet',effects:effects.includes(s.effects)?s.effects:'adaptive'};
+  for(const k of ['motion','motionOpacity','wallpaperDetail19'])if(s[k]!==undefined)look[k]=s[k];
+  const image=read(imageKey);let wallpaper={mode:'theme'};
+  if(includeImage&&read(modeKey)==='image'&&image){imageDimensions(image);wallpaper={mode:'image',image,adaptive:read(adaptiveKey)==='1'}}
+  validate({format:'elysium.appearance.v1',version:1,name,look,wallpaper});
+  return {format:'elysium.appearance.v1',version:1,name:safeName(name)||'Elysium appearance',look,wallpaper};
+ }
+ function availableTheme(id){
+  if(personal&&typeof themes!=='undefined')return Object.hasOwn(themes,id)?id:Object.keys(themes)[0];
+  const catalog=window.ElysiumThemeCatalog||{};
+  return Object.hasOwn(catalog,id)?id:'abyss';
+ }
+ const revertPalette=()=>{try{localStorage.removeItem(key)}catch{}delete document.body.dataset.elyWorkshopPalette;for(const k of colors)document.body.style.removeProperty('--workshop-'+k);document.dispatchEvent(new Event('elysium:workshop-palette'))};
+ function applyPalette(){
+  const value=json(key);
+  if(!value||!paletteValid(value.palette)||value.theme!==document.body.dataset.theme){if(value)revertPalette();return}
+  document.body.dataset.elyWorkshopPalette='on';for(const k of colors)document.body.style.setProperty('--workshop-'+k,value.palette[k]);document.dispatchEvent(new Event('elysium:workshop-palette'));
+ }
+ function writeWorkshop(record){
+  const t=record.look,target=availableTheme(t.theme),wall=record.wallpaper;
+  const profileKey=personal?'hauntTV':'elysium.public.profile.v1',current=json(profileKey);
+  let next;
+  if(personal){next=current&&typeof current==='object'&&!Array.isArray(current)?{...current}:{};next={...next,theme:target}}
+  else{
+   const p=window.ElysiumProfiles;next=current&&current.format==='elysium.tabs'?current:p.merge(p.newProfile(),window.ElysiumSetup?.format==='elysium.tabs'?window.ElysiumSetup:p.newProfile());
+   next={...next,settings:{...(next.settings||{}),theme:target}};
+  }
+  const visual=personal?next:next.settings;
+  for(const k of ['effects','motion','motionOpacity','wallpaperDetail19'])if(t[k]!==undefined&&(personal||k==='effects'))visual[k]=t[k];
+  const changes=new Map([[profileKey,JSON.stringify(next)],['elysium.surface.v1',t.texture],['elysium.layout.v1',t.layout],[key,JSON.stringify({theme:target,palette:t.palette})],[modeKey,wall.mode],[adaptiveKey,wall.adaptive?'1':'0']]);
+  if(wall.mode==='image')changes.set(imageKey,wall.image);
+  const before=new Map([...changes.keys()].map(k=>[k,read(k)]));
+  try{for(const [k,v] of changes)localStorage.setItem(k,v)}catch(e){for(const [k,v] of before){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch{}}throw Error('Browser storage is full. The existing appearance was kept wherever possible.')}
+ }
+ function initialize(){
+  const settingsDialog=document.getElementById('adminSettings')||document.getElementById('settings');
+  if(!settingsDialog||document.getElementById('elyThemeWorkshop'))return;
+  const baseStyle=document.createElement('style');baseStyle.textContent='body[data-ely-workshop-palette]:not([data-adaptive37]):not([data-theme="blackout"]){--base:var(--workshop-base)!important;--left:var(--workshop-left)!important;--right:var(--workshop-right)!important;--ice:var(--workshop-ice)!important;--glow:var(--workshop-glow)!important}';document.head.append(baseStyle);
+  applyPalette();new MutationObserver(applyPalette).observe(document.body,{attributes:true,attributeFilter:['data-theme']});
+  const mk=(tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;return e};
+  const b=(text,fn)=>{const e=mk('button',text);e.type='button';e.textContent=text;e.onclick=fn;return e};
+  let showWorkshop=null;
+  function buildWorkshop(){
+   if(showWorkshop)return;
+  const style=document.createElement('style');style.textContent=`
+
+  #elyThemeWorkshop{box-sizing:border-box;width:min(94vw,680px);max-height:88dvh;padding:clamp(14px,2.4vmin,26px);border:1px solid var(--aeroEdge,#9ed5ef88);border-radius:18px;color:var(--aeroInk,#f2f8ff);background:linear-gradient(150deg,#ffffff22,transparent 60%),color-mix(in srgb,var(--base,#101a2b) 94%,#000);overflow:auto}
+  #elyThemeWorkshop::backdrop{background:#03070bb0}
+  #elyThemeWorkshop h2{margin:0 0 12px}
+  #elyThemeWorkshop p{line-height:1.4}
+  #elyThemeWorkshop label{display:grid;gap:8px;margin:10px 0}
+  #elyThemeWorkshop label:has(input[type=checkbox]){display:flex;align-items:center}
+  #elyThemeWorkshop input:not([type=checkbox]){width:100%;min-height:44px;box-sizing:border-box}
+  #elyThemeWorkshop .workshopActions{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}
+  #elyThemeWorkshop button{min-height:44px;flex:1 1 auto;padding:8px 12px;border:1px solid var(--aeroEdge,#9bdcf766);border-radius:10px;background:linear-gradient(#ffffff20,transparent 48%,#0003 50%);color:inherit}
+  #elyThemeWorkshop :is(button,input):focus-visible{outline:2px solid var(--ice,#b9f1ff)!important;outline-offset:-3px!important}
+  .workshopPreview{border:1px solid var(--aeroEdge,#9ed5ef66);border-radius:10px;padding:12px}
+  .workshopSwatches{display:flex;height:26px;border-radius:6px;overflow:hidden;margin:8px 0}
+  .workshopSwatches i{flex:1}
+  .workshopImage{width:100%;max-height:160px;object-fit:cover;object-position:center;border-radius:9px}
+  `;document.head.append(style);
+  const dialog=mk('dialog');dialog.id='elyThemeWorkshop';dialog.setAttribute('aria-label','Theme workshop');
+  const name=mk('input');name.type='text';name.maxLength=80;name.value='My Elysium look';name.setAttribute('aria-label','Appearance name');
+  const nameLabel=mk('label','Appearance name');nameLabel.append(name);
+  const checkbox=mk('input');checkbox.type='checkbox';const imageLabel=mk('label');imageLabel.append(checkbox,mk('span','Include my local wallpaper (only if I may share it)'));
+  const status=mk('p');status.setAttribute('role','status');
+  const row=mk('div');row.className='workshopActions';
+  const preview=mk('div');preview.className='workshopPreview';preview.hidden=true;
+  const chooser=mk('input');chooser.type='file';chooser.accept='.json,application/json';chooser.hidden=true;
+  let incoming=null,epoch=0;
+  const close=b('Close',()=>dialog.close());
+  function download(){
+   try{const record=snapshot(name.value,checkbox.checked),blob=new Blob([JSON.stringify(record,null,2)],{type:'application/json'}),a=mk('a');const url=URL.createObjectURL(blob);a.href=url;a.download='Elysium-appearance.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);status.textContent='Appearance exported. No apps, addresses or personal history included.'}catch(e){status.textContent=e.message}
+  }
+  async function load(file){
+   const request=++epoch;incoming=null;preview.hidden=true;if(!file)return;
+   if(file.size>MAX){status.textContent='Appearance file is too large.';return}
+   try{
+    const record=validate(JSON.parse(await file.text()));
+    if(record.wallpaper.mode==='image'){const img=new Image();img.src=record.wallpaper.image;await img.decode();if(img.naturalWidth>3840||img.naturalHeight>2160)throw Error('Image dimensions are too large.')}
+    if(request!==epoch)return;incoming=record;
+    const swatches=mk('div');swatches.className='workshopSwatches';for(const k of colors){const sw=mk('i');sw.style.backgroundColor=record.look.palette[k];swatches.append(sw)}
+    preview.replaceChildren(mk('strong',record.name),mk('p','Texture: '+window.ElysiumSurfaceCatalog[record.look.texture]+' · Layout: '+record.look.layout),swatches);
+    if(record.wallpaper.mode==='image'){const img=mk('img');img.className='workshopImage';img.src=record.wallpaper.image;img.alt='Shared wallpaper preview';preview.append(img)}
+    else preview.append(mk('p','Uses the selected theme’s built-in background if available on this edition. Otherwise imports its palette.'));
+    const apply=b('Apply appearance & reload',()=>{if(!incoming)return;try{writeWorkshop(incoming);location.reload()}catch(e){status.textContent=e.message}});
+    preview.append(apply);preview.hidden=false;status.textContent='Review the appearance before applying. Apps, history and account data stay unchanged.';apply.focus()
+   }catch(e){if(request===epoch)status.textContent='Import stopped: '+e.message}
+  }
+  chooser.onchange=()=>{const file=chooser.files[0];chooser.value='';load(file)};
+  row.append(b('Export appearance',download),b('Import appearance',()=>chooser.click()),b('Use original palette',()=>{revertPalette();status.textContent='Original selected theme palette restored.'}),close);
+  dialog.append(mk('h2','Theme workshop'),mk('p','Share palette, texture, layout and motion quality without sharing your apps, accounts, network information or watch history. A private built-in wallpaper is not copied into the file.'),nameLabel,imageLabel,row,status,preview,chooser);document.body.append(dialog);
+  showWorkshop=()=>{
+   const current=document.querySelector('dialog:modal');if(current&&current!==dialog)current.close();
+   checkbox.disabled=read(modeKey)!=='image'||!read(imageKey);checkbox.checked=false;
+   status.textContent='';preview.hidden=true;incoming=null;epoch++;
+   if(!dialog.open)dialog.showModal();name.focus();
+  };
+  // Legacy private controller handles this modal only when it has been built.
+  if(personal&&typeof window.move==='function'){
+   const old=window.move;window.move=function(dir,...args){if(!dialog.open)return old.call(this,dir,...args);
+    const e=document.activeElement,r=e.getBoundingClientRect(),dx=dir==='Left'?-1:dir==='Right'?1:0,dy=dir==='Up'?-1:dir==='Down'?1:0;let best,score=Infinity;
+    for(const x of dialog.querySelectorAll('button,input:not([hidden]),summary')){if(x===e||x.disabled||!x.getClientRects().length)continue;const q=x.getBoundingClientRect(),a=q.x+q.width/2-r.x-r.width/2,c=q.y+q.height/2-r.y-r.height/2,along=a*dx+c*dy,across=Math.abs(dx?c:a);if(along>2&&along+across*3<score){score=along+across*3;best=x}}best?.focus();
+   };
+   if(typeof switchView==='function'){const previous=switchView;switchView=function(view,...args){if(view===false&&dialog.open){dialog.close();return}return previous.call(this,view,...args)}}
+  }
+  }
+  function open(){buildWorkshop();showWorkshop()}
+  function place(){
+   const targets=[settingsDialog.querySelector('[data-elysurfaces]'),document.querySelector('#picker [data-elysurfaces]'),document.querySelector('#choices [data-elysurfaces]')].filter(Boolean);
+   for(const target of targets){if(target.parentElement?.querySelector('[data-ely-workshop]'))continue;const section=mk('details'),summary=mk('summary','Theme workshop');section.dataset.elyWorkshop='';section.className='wallSources37';section.append(summary,mk('p','Export and share a complete appearance or import a friend’s look.'));section.append(b('Open theme workshop',open));target.after(section)}
+  }
+  if(personal)new MutationObserver(place).observe(settingsDialog,{childList:true,subtree:true});place();
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialize,{once:true});else initialize();
+})();
+// Native on-demand dashboards. No background samples, probes or launches.
+(()=>{
+ const settings=document.querySelector('#adminSettings')||document.querySelector('#settings');
+ if(!settings)return;
+ const personal=settings.id==='adminSettings';
+ const base='http://127.0.0.1:'+(personal?17661:17660);
+ function accent(){
+  const raw=getComputedStyle(document.body).getPropertyValue('--ice').trim();
+  if(/^#[0-9a-f]{6}$/i.test(raw))return raw.slice(1);
+  const match=raw.match(/^rgb\(\s*(\d+)\s*,?\s+(\d+)\s*,?\s+(\d+)\s*\)$/i);
+  if(match&&match.slice(1).every(x=>+x<=255))return match.slice(1).map(x=>(+x).toString(16).padStart(2,'0')).join('');
+  return 'b0e7f0';
+ }
+ function mount(){
+  const grid=settings.querySelector('[data-settings-tools40] .toolGrid40');
+  if(!grid||grid.querySelector('[data-ely-htpc]'))return;
+  for(const [route,label,hint] of [['htpc','HTPC dashboard','Local CPU, temperature, memory, storage, audio and network link snapshot'],['remote-play','Remote-play dashboard','Open known remote-play clients and manage your saved device reminders']]){
+   const b=document.createElement('button');b.type='button';b.textContent=label;b.title=hint;b.dataset.elyHtpc=route;
+   b.addEventListener('click',()=>{const p=window.ElysiumGlance.colors(),hex=a=>a.map(n=>Math.round(n).toString(16).padStart(2,'0')).join('');const look=['base','left','right','ice','glow'].map(k=>hex(p[k])).join('-')+';'+(document.body.dataset.texture37||'dark-aero')+';'+(document.body.dataset.elysiumLayout||'tablet');window.open(base+'/'+route+'?'+new URLSearchParams({accent:accent(),look}),'_blank','noopener,noreferrer')});
+   grid.append(b);
+  }
+ }
+ if(personal)new MutationObserver(mount).observe(settings,{childList:true,subtree:true});mount();
+})();

@@ -4,7 +4,7 @@ const {pathToFileURL}=require('node:url'), path=require('node:path');
  const [root,version='37']=process.argv.slice(2);
  const browser=await chromium.launch({headless:true,executablePath:process.env.ELYSIUM_TEST_BROWSER});
  try {
-  for(const [edition,wide] of [['public',false],['public',true],['private',true]]){
+  for(const [edition,wide] of [['public',false],['public',true],['private',true]].filter(x=>(process.env.ELYSIUM_TEST_EDITIONS||'public,private').split(',').includes(x[0]))){
    const page=await browser.newPage({offline:true,viewport:wide?{width:3840,height:2160}:{width:390,height:720}});
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto(pathToFileURL(path.resolve(root,edition,'Elysium','Elysium.html')).href);

@@ -36,7 +36,8 @@ const HistoryCore=(()=>{
  function named(title){return !!title&&!/^(?:netflix(?: video \d+)?|you\s*tube|hulu|prime video|amazon(?:\.com)?|watch|watch now|video player|loading(?:…|\.\.\.)?)$/i.test(title)}
  function cleanURL(raw,kind){
   const u=parse(raw);if(!u||u.username||u.password)return null;
-  if(kind==='play'&&u.protocol==='elysium:'&&playIds.has(u.hostname)&&(!u.pathname||u.pathname==='/')&&!u.port)return {url:'elysium://'+u.hostname,service:'Local client'};
+  if(kind==='play'&&u.protocol==='elysium:'&&playIds.has(u.hostname)&&(!u.pathname||u.pathname==='/')&&!u.port&&!u.search&&!u.hash)return {url:'elysium://'+u.hostname,service:'Local client'};
+  if(kind==='play'&&raw==='elysium-flashpoint://play')return {url:raw,service:'Local client'};
   if(!['http:','https:'].includes(u.protocol)||!u.hostname)return null;
   const host=u.hostname.replace(/^www\./,'');
   if(kind==='watch'&&(!host.includes('.')||/\.(local|localhost|test|invalid)$/.test(host)||/^[\d.]+$/.test(host)||host.includes(':')))return null;
@@ -55,6 +56,12 @@ const HistoryCore=(()=>{
   const brand=Object.keys(brands).find(x=>domain(host,x));
   return {url:u.href,service:brand?brands[brand]:text(host,64)};
  }
+ // Only bounded positions from an actual player, not manually entered titles or launch history.
+ function progress(msg,now=Date.now()){
+  const pos=msg?.position,duration=msg?.duration;
+  if(typeof pos!=='number'||typeof duration!=='number'||!Number.isFinite(pos)||!Number.isFinite(duration)||duration<1||duration>86400||pos<0||pos>duration)return null;
+  return {position:Math.floor(pos),duration:Math.max(1,Math.ceil(duration)),at:now};
+ }
  function row(msg,source,now=Date.now()){
   const kind=msg?.kind;if(!['watch','play'].includes(kind))return null;
   const played=source==='manual'||source==='youtube'||Object.hasOwn(streams,source);
@@ -65,8 +72,9 @@ const HistoryCore=(()=>{
   const clean=cleanURL(msg.url,kind);
   const label=text(msg.title,140);
   if(!clean||!label||(played&&!named(label)))return null;
-  return {kind,title:label,...clean,source,evidence:played?'played':source==='app'?'app':'opened',at:now};
+  const sample=(source==='youtube'||Object.hasOwn(streams,source))&&kind==='watch'?progress(msg,now):null;
+  return {kind,title:label,...clean,source,evidence:played?'played':source==='app'?'app':'opened',at:now,...(sample?{progress:sample}:{})};
  }
- return {launcher,search,youtube,netflix,stream,streams,named,cleanURL,row};
+ return {launcher,search,youtube,netflix,stream,streams,named,cleanURL,row,progress};
 })();
 if(typeof module!=='undefined')module.exports=HistoryCore;

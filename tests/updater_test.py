@@ -78,6 +78,29 @@ class Updates(unittest.TestCase):
             self.up.apply(archive(), 35)
         self.assertEqual(other.read_text(), "untouched")
 
+    def test_test_channel_is_opt_in_and_same_version_rolls_back(self):
+        (self.root/"elysium-version.txt").write_text("40")
+        data=archive(version=40)
+        with self.assertRaises(ValueError):self.up.apply(data,40,2)
+        u.atomic(self.up.state/"test-revision",b"1")
+        self.up.apply(data,40,2)
+        self.assertEqual(self.up.version,40)
+        self.assertEqual(self.up.test_revision,2)
+        self.assertEqual((self.app/"fit26.js").read_text(),"new")
+        with self.assertRaises(ValueError):self.up.apply(data,40,2)
+        with self.assertRaises(ValueError):self.up.apply(archive(version=41),41)
+        self.assertTrue(self.up.rollback())
+        self.assertEqual(self.up.test_revision,1)
+        self.assertEqual(self.up.version,40)
+        self.assertEqual((self.app/"fit26.js").read_text(),"old")
+
+    def test_testing_manifest_pinned_to_exact_commit(self):
+        name=u.FULL_ASSETS["private"]
+        sha="a"*40
+        with patch.object(u,"fetch",side_effect=[json.dumps({"sha":sha}).encode(),json.dumps({"version":40,"revision":3,"files":{name:{"sha256":"b"*64,"size":123}}}).encode()]) as fetch:
+            self.assertEqual(u.latest_test("private"),(3,("https://raw.githubusercontent.com/"+u.REPO+"/"+sha+"/test-updates/"+name,"b"*64,123)))
+            self.assertIn(sha,fetch.call_args_list[1].args[0])
+
     def test_release_metadata(self):
         asset = dict(name=u.ASSETS["private"], state="uploaded", size=50,
                      browser_download_url=f'https://github.com/{u.REPO}/releases/download/v35/{u.ASSETS["private"]}',

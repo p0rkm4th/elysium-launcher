@@ -13,7 +13,7 @@ const BUILTIN={
  ['apple','Apple TV','https://tv.apple.com','TV','#343e52'],
  ['music','Apple Music','https://music.apple.com','♫','#9a2743'],
  ['pandora','Pandora','https://www.pandora.com','P','#2346ad'],
- ['peacock','Peacock','https://www.peacocktv.com/watch/home','PC','#425773']],
+ ['channelsurfer','Channel Surfer','https://channelsurfer.tv/','CS','#20596a']],
  play:[
  ['xbox','Xbox','https://www.xbox.com/remoteplay','XB','#166230'],
  ['ps5','PlayStation 5','elysium://ps5','PS','#134db2'],

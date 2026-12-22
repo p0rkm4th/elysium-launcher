@@ -1,6 +1,8 @@
 """Open Elysium in Brave, and register user-only launcher entry points."""
 import argparse
+import ast
 import html
+import hashlib
 import json
 import re
 import math
@@ -45,15 +47,17 @@ def ensure_brave():
     if command:
         return command
     if os.name == "nt":
-        winget = shutil.which("winget.exe")
+        from play_setup import winget_path
+        winget = winget_path(lambda text: print(text,flush=True))
         if not winget:
-            raise ValueError("Brave is missing and WinGet isn't available. Install Brave from brave.com/download, then retry.")
+            raise ValueError("Brave is missing and automatic WinGet setup did not finish. Install App Installer from Microsoft Store or Brave from brave.com/download, then retry.")
         subprocess.run([winget,"install","--id",BRAVE_WINGET,"--exact","--source","winget",
                         "--accept-source-agreements"], timeout=600,check=False)
     elif sys.platform.startswith("linux"):
-        flatpak = shutil.which("flatpak")
+        from play_setup import flatpak_path
+        flatpak = flatpak_path(lambda text: print(text,flush=True))
         if not flatpak:
-            raise ValueError("Brave is missing. Install Flatpak with your distro's package manager or install native Brave from brave.com/linux, then retry.")
+            raise ValueError("Brave is missing and automatic Flatpak setup did not finish. Install Flatpak with your distro's package manager or native Brave from brave.com/linux, then retry.")
         subprocess.run([flatpak,"remote-add","--user","--if-not-exists",FLATHUB_REMOTE,FLATHUB_URL],
                         timeout=60,check=True)
         result=subprocess.run([flatpak,"remotes","--user","--columns=name,url"],capture_output=True,text=True,timeout=20,check=True)
@@ -306,14 +310,20 @@ WELCOME_THEMES = {
 
 
 def welcome_form(nonce, values=None, found=None, notes=(), results=False):
-    values={"helper":["on"]} if values is None else values
+    values={"helper":["on"],"shortcut":["on"],"calibrate":["on"]} if values is None else values
     one=lambda k:values.get(k,[""])[0]
     choose=lambda current,target: " selected" if current==target else ""
     check=lambda n: " checked" if one(n)=="on" else ""
     out=(f'<form class="welcome" method="post" action="/welcome-save"><input type="hidden" name="token" value="{nonce}">'
+         '<input type="hidden" name="theme" value="abyss"><input type="hidden" name="shortcut" value="on">'
+         '<h2>Ready to watch or play?</h2><p>Quick start opens Elysium with the default look and creates a launcher. No extra installs or sign-ins. You can customize everything later in Settings.</p>'
+         '<button type="submit">Quick start (recommended)</button></form>'
+         '<h2>Customize setup (optional)</h2>'
+         f'<form class="welcome" method="post" action="/welcome-save"><input type="hidden" name="token" value="{nonce}">'
          '<fieldset><legend>1. Look and layout</legend><label>Default theme <select name="theme">')
     out+="".join(f'<option value="{k}"{choose(one("theme"),k)}>{v}</option>' for k,v in WELCOME_THEMES.items())
     out+=f'</select></label><label><input type="checkbox" name="work"{check("work")}> Enable the optional Work tab</label></fieldset>'
+    out+=f'<fieldset><legend>TV setup</legend><label><input type="checkbox" name="calibrate"{check("calibrate")}> Calibrate TV safe area, interface scale and controller on first launch</label></fieldset>'
     out+='<fieldset><legend>2. Shortcuts <span>optional</span></legend><p>Add up to three now. You can add more in Settings.</p>'
     for i in range(3):
         out+=f'<div class="shortcut"><label>Tab<select name="tab{i}">'
@@ -336,6 +346,9 @@ def welcome_form(nonce, values=None, found=None, notes=(), results=False):
     out+='<p>Uses WinGet or Flathub for supported game clients and installs Flashpoint Infinity. Console pairing remains separate.</p>'
     out+=f'<label><input type="checkbox" name="helper"{check("helper")}> Prepare Elysium Helper and open Brave Extensions</label>'
     out+='<p>Recommended for watch history and TV-sized search. The installer verifies the extension, opens Brave Extensions and shows the exact folder. You approve Load unpacked and file access; history is still opt-in.</p>'
+    shortcut_caption="Create an Elysium desktop shortcut" if os.name=="nt" else "Create the elysium terminal command"
+    out+=f'<label><input type="checkbox" name="shortcut"{check("shortcut")}> {shortcut_caption}</label>'
+    out+='<p>Opens Brave and starts the local helper automatically. Existing unrelated launchers are not overwritten.</p>'
     if os.name=="nt":
         out+=f'<label><input type="checkbox" name="wallengine"{check("wallengine")}> Use a still from my active Wallpaper Engine wallpaper</label>'
         out+='<p>Optional: needs Wallpaper Engine already open. No scene, script, or video renderer is started by Elysium.</p>'
@@ -381,7 +394,7 @@ def seed_profile(root, app, values, found=(), wallpaper=False):
     profile={"format":"elysium.tabs","version":1,"tabs":list(tabs.values()),"settings":{"theme":theme}}
     if wallpaper: profile["settings"]["wallpaperSource"]="engine"
     literal=json.dumps(json.dumps(profile,ensure_ascii=True),ensure_ascii=True)
-    atomic(path,f"window.ElysiumSetup = JSON.parse({literal});\n".encode())
+    atomic(path,(f"window.ElysiumSetup = JSON.parse({literal});\n"+("window.ElysiumFirstRunCalibration = true;\n" if one("calibrate")=="on" else "")).encode())
     marker.unlink()
     return one("play")=="on",one("helper")=="on"
 
@@ -489,16 +502,19 @@ def capture_engine_poster(app):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ensure",action="store_true",required=True)
-    parser.parse_args()
+    modes=parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--ensure",action="store_true")
+    modes.add_argument("--appliance",action="store_true")
+    modes.add_argument("--appliance-return",action="store_true")
+    args=parser.parse_args()
     try:
+        if args.appliance or args.appliance_return:
+            appliance_launch(Path(__file__).resolve().parent,args.appliance_return);return
         ensure_brave()
     except (OSError,ValueError,subprocess.SubprocessError) as err:
         sys.exit("Brave setup stopped: "+str(err))
     print("Brave is available.")
 
-if __name__=="__main__":
-    main()
 
 
 def import_franchise_pack(install, filename):
@@ -595,3 +611,1488 @@ def import_franchise_pack(install, filename):
             f.write(original)
         atomic(dest,(prefix+json.dumps(catalog,ensure_ascii=False,indent=1)+";\n").encode("utf-8"))
     return f"Imported {len(rows)} themes. Reload your original Elysium tab." if rows else "This collection is already imported. Reload your Elysium tab."
+
+# Local, edition-scoped personalization backup. This does not read browser
+# cookies, passwords, extension storage, emulator files, or the rest of HOME.
+PERSONALIZATION_KEYS=frozenset(("hauntTV","elysiumThemeUsage21","elysium.public.profile.v1",
+    "elysium.public.usage.v1","elysium.texture.v1","elysium.surface.v1","elysium.wallpaper.source.v1",
+    "elysium.wallpaper.image.v1","elysium.wallpaper.adaptive.v1","elysium.controller.mapping.v1","elysiumPlayScope27","elysium.underworld.activity.v1","elysium.layout.v1","elysium.couch.calibration.v1","elysium.workshop.palette.v1"))
+PERSONALIZATION_LIMIT=12*1024*1024
+BACKUP_MEDIA={".png",".jpg",".jpeg",".webp",".gif",".ico",".avif",".svg"}
+
+def personalization(data,channel):
+    if len(data)>PERSONALIZATION_LIMIT:raise ValueError("Personalization export is too large.")
+    record=json.loads(data)
+    if record.get("format")!="elysium.personalization.v1" or record.get("edition")!=channel:
+        raise ValueError("This backup belongs to a different Elysium edition.")
+    keys=record.get("keys")
+    if not isinstance(keys,dict) or set(keys)-PERSONALIZATION_KEYS or not all(isinstance(v,str) for v in keys.values()):
+        raise ValueError("Invalid personalization settings.")
+    if "hauntTV" in keys and channel!="private" or "elysium.public.profile.v1" in keys and channel!="public":
+        raise ValueError("This backup mixes public and personal settings.")
+    return record
+
+def managed_install(install):
+    from elysium_update import Install,regular
+    root=Install.directory(install.root)
+    if root.parent!=Path.home().resolve() or root.name not in ("Elysium-TV","Elysium-TV-Private"):
+        raise ValueError("Automatic removal supports the standard Elysium folders in your home directory only.")
+    regular(root/"elysium_update.py");regular(install.app/"Elysium.html")
+    return root
+
+def backup_location(install,create=True):
+    from elysium_update import Install
+    home=Path.home()/".elysium-backups"
+    if create:home.mkdir(mode=0o700,exist_ok=True)
+    if home.exists() or home.is_symlink():Install.directory(home)
+    return home/(install.channel+"-"+install.root.name)
+
+def _media_files(folder):
+    from elysium_update import Install,regular
+    if not folder.exists():return
+    Install.directory(folder)
+    for parent,dirs,files in os.walk(folder,followlinks=False):
+        for d in dirs:Install.directory(Path(parent)/d)
+        for name in files:
+            path=Path(parent)/name
+            if path.suffix.lower() in BACKUP_MEDIA:
+                yield regular(path)
+
+def _digest_file(path):
+    h=hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda:f.read(1024*1024),b""):h.update(chunk)
+    return h.hexdigest()
+
+def backup_personalization(install,filename):
+    from elysium_update import Install,regular,atomic
+    root=managed_install(install)
+    if not re.fullmatch(r"Elysium-Personalization(?: \(\d+\))?\.json",filename):
+        raise ValueError("Choose the exported Elysium-Personalization.json file.")
+    source=regular(Path.home()/"Downloads"/filename)
+    if source.stat().st_size>PERSONALIZATION_LIMIT:raise ValueError("Export exceeds the size limit.")
+    data=source.read_bytes();record=personalization(data,install.channel)
+    from urllib.parse import urlsplit
+    from urllib.request import url2pathname
+    uri=urlsplit(record.get("source",""))
+    if uri.scheme!="file" or uri.netloc not in ("","localhost") or Path(url2pathname(uri.path)).resolve()!= (install.app/"Elysium.html").resolve():
+        raise ValueError("That export came from a different Elysium folder. Export from this copy again.")
+    destination=backup_location(install)
+    stamp=__import__("uuid").uuid4().hex
+    with tempfile.TemporaryDirectory(prefix=".stage-",dir=destination.parent) as tmp:
+        stage=Path(tmp)/"backup";stage.mkdir(mode=0o700)
+        atomic(stage/"personalization.json",data)
+        count=0;size=0;digests={}
+        # Artwork is local, never uploaded. Personal catalog is data only,
+        # and includes wallpaper/preview locations for imported theme packs.
+        for sub in ("wallpapers","icons"):
+            folder=install.app/sub
+            for f in _media_files(folder):
+                size+=f.stat().st_size;count+=1
+                if size>2*1024**3 or count>12000:raise ValueError("The media backup is too large.")
+                target=stage/"media"/f.relative_to(install.app)
+                target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(f,target)
+                digest=_digest_file(target)
+                if target.stat().st_size!=f.stat().st_size or digest!=_digest_file(f):raise OSError("An artwork copy was incomplete.")
+                digests[f.relative_to(install.app).as_posix()]=digest
+        atomic(stage/"media-digests.json",json.dumps(digests,sort_keys=True).encode())
+        if install.channel=="private":
+            cat=regular(install.app/"catalog27.js").read_text(encoding="utf-8").strip()
+            prefix="window.ElysiumCatalog27 = "
+            if not cat.startswith(prefix) or not cat.endswith(";"):raise ValueError("Unsupported personal theme catalog.")
+            catalog=json.loads(cat[len(prefix):-1])
+            if not isinstance(catalog.get("rows"),list) or not isinstance(catalog.get("art"),dict):raise ValueError("Invalid theme catalog.")
+            atomic(stage/"catalog.json",json.dumps(catalog,ensure_ascii=False).encode())
+        metadata={"id":stamp,"edition":install.channel,"root":str(root)}
+        if install.channel=="private":
+            download=Path.home()/"Downloads"
+            archives=[p for p in download.iterdir() if re.fullmatch(r"Elysium-Private-TV(?: \(\d+\))?\.zip",p.name) and p.is_file() and not p.is_symlink()]
+            if len(archives)==1 and archives[0].stat().st_size<=2*1024**3:
+                metadata["privateBaseSHA256"]=_digest_file(archives[0])
+        atomic(stage/"restore-ready.json",json.dumps(metadata).encode())
+        if destination.exists() or destination.is_symlink():
+            Install.directory(destination)
+            destination.rename(destination.with_name(destination.name+"-previous-"+stamp))
+        stage.rename(destination)
+    return destination
+
+def _safe_backup_svg(path):
+    # Restore only passive vector art. The original is retained in the local
+    # backup even if it contains unsupported or executable elements.
+    from xml.etree import ElementTree as ET
+    if path.stat().st_size>2*1024*1024:return False
+    data=path.read_bytes()
+    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():return False
+    try:tree=ET.fromstring(data)
+    except ET.ParseError:return False
+    allowed={"svg","g","path","rect","circle","ellipse","line","polyline","polygon","defs","linearGradient","radialGradient","stop","clipPath","mask","title","desc","use","symbol","text","tspan"}
+    for el in tree.iter():
+        if el.tag.rsplit("}",1)[-1] not in allowed:return False
+        for attr,val in el.attrib.items():
+            name=attr.rsplit("}",1)[-1].lower()
+            if name.startswith("on") or name=="href" and not val.startswith("#"):return False
+            if re.search(r"javascript:|data:|https?:|file:|@import",val,re.I):return False
+            if re.search(r"url\(\s*(?!#)",val,re.I):return False
+    return True
+
+def prepare_personalization_restore(install):
+    from elysium_update import Install,regular,atomic
+    # Only the same local edition and standard path may auto-restore. Never
+    # copy private data into a new public installation.
+    if install.root.parent!=Path.home().resolve() or install.root.name not in ("Elysium-TV","Elysium-TV-Private"):return None
+    folder=backup_location(install,create=False);marker=folder/"restore-pending.json"
+    if not marker.is_file():return None
+    Install.directory(folder)
+    metadata=json.loads(regular(marker).read_text())
+    if metadata.get("edition")!=install.channel or metadata.get("root")!=str(install.root) or not re.fullmatch(r"[0-9a-f]{32}",str(metadata.get("id",""))):raise ValueError("Backup does not match this installation.")
+    # Work only with allowlisted raster/art files under the app. Existing files
+    # are retained so that new official artwork and icons are not downgraded.
+    count=0;size=0;media=[]
+    digest_file=regular(folder/"media-digests.json")
+    if digest_file.stat().st_size>4*1024*1024:raise ValueError("Backup digest list is too large.")
+    digests=json.loads(digest_file.read_text())
+    for sub in ("wallpapers","icons"):
+        for f in _media_files(folder/"media"/sub):
+            size+=f.stat().st_size;count+=1
+            if count>12000 or size>2*1024**3:raise ValueError("Backup media exceeds its size limit.")
+            rel=f.relative_to(folder/"media")
+            if digests.get(rel.as_posix())!=_digest_file(f):raise ValueError("Artwork backup checksum mismatch: "+rel.name)
+            media.append((f,rel))
+    if set(digests)!={rel.as_posix() for _,rel in media}:raise ValueError("Backup artwork is missing.")
+    for f,rel in media:
+        if f.suffix.lower()==".svg" and not _safe_backup_svg(f):continue
+        target=install.app/rel
+        parent=install.app
+        for part in rel.parts[:-1]:
+            parent=parent/part
+            if parent.exists() or parent.is_symlink():Install.directory(parent)
+            else:parent.mkdir()
+        if target.exists() or target.is_symlink():regular(target)
+        else:shutil.copyfile(f,target)
+    if install.channel=="private" and (folder/"catalog.json").is_file():
+        old=json.loads(regular(folder/"catalog.json").read_text(encoding="utf-8"))
+        target=regular(install.app/"catalog27.js")
+        prefix="window.ElysiumCatalog27 = ";current_text=target.read_text(encoding="utf-8").strip()
+        if not current_text.startswith(prefix) or not current_text.endswith(";"):raise ValueError("Unsupported personal catalog.")
+        current=json.loads(current_text[len(prefix):-1])
+        existing={r["id"] for r in current["rows"]}
+        current["rows"].extend(r for r in old["rows"] if r["id"] not in existing)
+        for k,v in old["art"].items():current["art"].setdefault(k,v)
+        atomic(target,(prefix+json.dumps(current,ensure_ascii=True)+";\n").encode())
+    data=regular(folder/"personalization.json")
+    if data.stat().st_size>PERSONALIZATION_LIMIT:raise ValueError("Personalization export is too large.")
+    record=personalization(data.read_bytes(),install.channel);record["restoreId"]=metadata["id"]
+    # The only script is generated by this installer, never copied from the
+    # backup. JSON string encoding prevents executable backup content.
+    literal=json.dumps(json.dumps(record,ensure_ascii=True),ensure_ascii=True)
+    atomic(install.app/"personalization-restore.js",f"window.ElysiumPersonalizationRestore = JSON.parse({literal});\n".encode())
+    marker.rename(folder/"restore-prepared.json")
+    return folder
+
+def schedule_uninstall(install,backup):
+    from elysium_update import atomic,regular
+    root=managed_install(install)
+    # A separate process starts outside the installation and waits for the
+    # helper to exit. Rename first, then delete the uniquely owned directory.
+    token=__import__("uuid").uuid4().hex
+    marker=root/".elysium-uninstall.pending"
+    if marker.exists() or marker.is_symlink():raise ValueError("Uninstall is already pending.")
+    atomic(marker,token.encode())
+    log=backup/"uninstall-status.txt";quarantine=root.with_name("."+root.name+"-removing-"+token)
+    code=r"""
+import os,sys,time,shutil,stat
+from pathlib import Path
+root,trash,log=map(Path,sys.argv[1:4]); token=sys.argv[4]
+def msg(text):log.write_text(text,encoding='utf-8')
+time.sleep(2)
+try:
+    marker=root/'.elysium-uninstall.pending'
+    s=root.lstat()
+    if not stat.S_ISDIR(s.st_mode) or getattr(s,'st_file_attributes',0)&0x400 or marker.is_symlink() or marker.read_text()!=token or trash.exists():
+        raise ValueError('Removal target changed.')
+    for n in range(15):
+        try:root.rename(trash);break
+        except PermissionError:time.sleep(1)
+    else:raise PermissionError('Close Elysium and any terminal using its folder before retrying.')
+    # The original install path is gone. Make the verified backup restorable
+    # even if deleting a renamed, locked Windows file later fails.
+    (log.parent/'restore-ready.json').rename(log.parent/'restore-pending.json')
+    # Remove Linux command only if it belongs to this exact installation.
+    if os.name!='nt':
+        cmd=Path.home()/'.local/bin/elysium'
+        if cmd.is_file() and not cmd.is_symlink():
+            text=cmd.read_text(encoding='utf-8')
+            if '# Elysium user launcher\n' in text and str(root/'start_launcher.py') in text:cmd.unlink()
+    if os.name=='nt':
+        import subprocess
+        ps=shutil.which('powershell.exe')
+        if ps:
+            env=dict(os.environ,ELYSIUM_REMOVE_ROOT=str(root))
+            script='''$p=Join-Path ([Environment]::GetFolderPath("DesktopDirectory")) "Elysium.lnk"; if(Test-Path -LiteralPath $p -PathType Leaf){$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p); if($s.Arguments -eq ('"'+(Join-Path $env:ELYSIUM_REMOVE_ROOT "start_launcher.py")+'"') -and [IO.Path]::GetFileName($s.TargetPath) -match '^python(w)?\.exe$'){Remove-Item -LiteralPath $p}}'''
+            subprocess.run([ps,'-NoProfile','-NonInteractive','-Command',script],env=env,timeout=20,check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    shutil.rmtree(trash)
+    msg('Removed Elysium launcher files. Backup retained. Installed browsers, game clients and saves were not changed.')
+except Exception as err:
+    try:
+        if root.is_dir() and not marker.is_symlink() and marker.read_text()==token:marker.unlink()
+    except OSError:pass
+    msg('Removal stopped: '+str(err)+'. Backup retained at '+str(log.parent))
+"""
+    flags={"creationflags":subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}
+    try:
+        subprocess.Popen([sys.executable,"-c",code,str(root),str(quarantine),str(log),token],cwd=root.parent,
+                         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
+    except OSError:
+        marker.unlink(missing_ok=True);raise
+    return log
+
+# A fixed QR version is sufficient for a private-LAN pairing URL. The encoder
+# is self-contained (byte mode, version 4-L, one Reed-Solomon block, mask 0).
+# No external QR service sees the local network address or pairing token.
+def pairing_qr_matrix(text):
+    raw=text.encode("ascii")
+    if len(raw)>78:raise ValueError("The pairing address is too long for this QR code.")
+    bits=[0,1,0,0]
+    def append(value,width):bits.extend((value>>i)&1 for i in range(width-1,-1,-1))
+    append(len(raw),8)
+    for byte in raw:append(byte,8)
+    bits.extend([0]*min(4,640-len(bits)))
+    bits.extend([0]*((-len(bits))%8))
+    words=[sum(bits[i+j]<<(7-j) for j in range(8)) for i in range(0,len(bits),8)]
+    while len(words)<80:words.append(0xec if (len(words)-(len(bits)//8))%2==0 else 0x11)
+    def mul(a,b):
+        result=0
+        while b:
+            if b&1:result^=a
+            a=(a<<1)^((a>>7)*0x11d);b>>=1
+        return result
+    generator=[1];root=1
+    for _ in range(20):
+        nxt=[0]*(len(generator)+1)
+        for i,v in enumerate(generator):nxt[i]^=v;nxt[i+1]^=mul(v,root)
+        generator=nxt;root=mul(root,2)
+    rem=words+[0]*20
+    for i in range(80):
+        factor=rem[i]
+        if factor:
+            for j,v in enumerate(generator):rem[i+j]^=mul(v,factor)
+    code=words+rem[-20:];stream=[(v>>i)&1 for v in code for i in range(7,-1,-1)]
+    n=33;grid=[[None]*n for _ in range(n)]
+    def setmod(x,y,value):
+        if 0<=x<n and 0<=y<n:grid[y][x]=bool(value)
+    for cx,cy in ((3,3),(n-4,3),(3,n-4)):
+        for dy in range(-4,5):
+            for dx in range(-4,5):
+                d=max(abs(dx),abs(dy));setmod(cx+dx,cy+dy,d not in (2,4))
+    for i in range(8,n-8):setmod(6,i,i%2==0);setmod(i,6,i%2==0)
+    for dy in range(-2,3):
+        for dx in range(-2,3):setmod(26+dx,26+dy,max(abs(dx),abs(dy))!=1)
+    fmt=0x77c4
+    for i in range(0,6):setmod(8,i,(fmt>>i)&1)
+    setmod(8,7,(fmt>>6)&1);setmod(8,8,(fmt>>7)&1);setmod(7,8,(fmt>>8)&1)
+    for i in range(9,15):setmod(14-i,8,(fmt>>i)&1)
+    for i in range(8):setmod(n-1-i,8,(fmt>>i)&1)
+    for i in range(8,15):setmod(8,n-15+i,(fmt>>i)&1)
+    setmod(8,n-8,True)
+    pos=0;right=n-1;up=True
+    while right>=1:
+        if right==6:right=5
+        for y in (range(n-1,-1,-1) if up else range(n)):
+            for x in (right,right-1):
+                if grid[y][x] is None:
+                    bit=stream[pos] if pos<len(stream) else 0;pos+=1
+                    grid[y][x]=bool(bit^((x+y)%2==0))
+        right-=2;up=not up
+    if pos!=807:raise RuntimeError("Unexpected QR matrix size.")
+    return grid
+
+def pairing_qr_svg(url):
+    grid=pairing_qr_matrix(url);d="".join(f"M{x+4} {y+4}h1v1h-1z" for y,row in enumerate(grid) for x,on in enumerate(row) if on)
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 41 41" width="246" height="246" role="img" aria-label="Phone remote pairing QR code" shape-rendering="crispEdges"><rect width="41" height="41" fill="white"/><path fill="black" d="'+d+'"/></svg>'
+
+def remote_lan_address(raw=""):
+    import ipaddress,socket
+    if not raw:
+        # UDP connect chooses the existing route; no datagram is sent.
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1",9));raw=sock.getsockname()[0]
+    address=ipaddress.IPv4Address(raw)
+    if not any(address in ipaddress.IPv4Network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):
+        raise ValueError("Choose an IPv4 address on your trusted home LAN (not a public, VPN or loopback address).")
+    return str(address)
+
+def companion_item(title,url=""):
+    """Only display titles or explicit HTTP(S) links; never execute phone input."""
+    from urllib.parse import urlsplit,parse_qsl
+    title=title.strip();url=url.strip()
+    if not title or len(title)>100 or any(ord(c)<32 for c in title):
+        raise ValueError("Enter a title of up to 100 characters.")
+    if url:
+        if len(url)>600 or any(ord(c)<32 or c=="\\" for c in url):
+            raise ValueError("Invalid media link.")
+        p=urlsplit(url)
+        if p.scheme not in ("https","http") or not p.hostname or p.username or p.password:
+            raise ValueError("Use a normal HTTP(S) media link without credentials.")
+        try:p.port
+        except ValueError:raise ValueError("Invalid link port.")
+        if any(re.search(r"token|secret|password|api[-_]?key|session|auth|access[-_]?key|^key$|^sig(nature)?$",k,re.I) for k,_ in parse_qsl(p.query,max_num_fields=64)):
+            raise ValueError("Use a share link without authentication tokens.")
+    return title,url
+
+
+def companion_saved_queue(app):
+    target=app/"phone-remote-state.js"
+    if target.is_symlink() or not target.is_file() or target.stat().st_size>65536:return []
+    try:
+        text=target.read_text(encoding="utf-8")
+        prefix="window.ElysiumRemoteState = "
+        if not text.startswith(prefix):return []
+        old=json.loads(text[len(prefix):].rstrip(";\n"))
+        queue=[]
+        for item in old.get("queue",[])[:20]:
+            if not isinstance(item,dict) or not re.fullmatch(r"[A-Za-z0-9_-]{8,32}",str(item.get("id",""))):continue
+            title,url=companion_item(item.get("title",""),item.get("url",""))
+            queue.append(dict(id=item["id"],title=title,url=url))
+        return queue
+    except (OSError,ValueError,TypeError,AttributeError):return []
+
+
+def companion_phone_page(path,queue,nonce):
+    esc=html.escape
+    controls=''.join(f'<button name="action" value="{a}" class="{a}">{label}</button>' for a,label in (("up","↑"),("left","←"),("select","Select"),("right","→"),("down","↓"),("back","Back"),("home","Watch"),("keyboard","Keyboard")))
+    action=esc(path+"/command",quote=True)
+    rows=""
+    for item in queue:
+        rows+=(f'<li><span>{esc(item["title"])}</span><form action="{action}" method="post"><input type="hidden" name="action" value="queue-remove">'
+               f'<input type="hidden" name="item" value="{esc(item["id"],quote=True)}"><button aria-label="Remove {esc(item["title"],quote=True)}">Remove</button></form></li>')
+    queue_content=("<ul>"+rows+"</ul>"+f'<form action="{action}" method="post"><input type="hidden" name="action" value="queue-clear"><button>Clear queue</button></form>') if rows else '<p>No queued titles yet.</p>'
+    return '''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Elysium remote · Companion</title>
+<style>:root{color-scheme:dark}body{background:radial-gradient(ellipse at 50% 0%,#294359,#070c15 65%);color:#edf8ff;font:16px system-ui;margin:0;min-height:100dvh}main{width:min(92vw,480px);padding:16px 0 30px;margin:auto}h1{letter-spacing:.14em;margin:8px 0 0}h2{font-size:1.15rem;margin:.3rem 0 .8rem}p{color:#bbd2e6;font-size:.86rem;line-height:1.4}section{border:1px solid #92c8e755;border-radius:18px;background:linear-gradient(150deg,#ffffff12,transparent);padding:14px;margin:12px 0;box-shadow:inset 0 1px #ffffff25}button,input{font:inherit;color:inherit;border:1px solid #8fbcd9;border-radius:11px;padding:10px;box-sizing:border-box}button{min-height:45px;background:linear-gradient(#bdeaff35,#13283d 47%,#0c1a2a 51%);box-shadow:inset 0 1px #ffffff58;touch-action:manipulation}input{width:100%;background:#111f31;margin:5px 0 9px}#nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#nav button{min-height:56px}.up{grid-column:2}.left{grid-column:1;grid-row:2}.select{grid-column:2;grid-row:2}.right{grid-column:3;grid-row:2}.down{grid-column:2;grid-row:3}.back,.home,.keyboard{grid-row:4}#touchPad{border:1px dashed #9dd9f2;border-radius:12px;margin-top:10px;padding:22px;text-align:center;touch-action:none;user-select:none}ul{list-style:none;padding:0}li{display:flex;gap:10px;justify-content:space-between;align-items:center;border-top:1px solid #8dc6d544;padding:8px 0}li button{min-height:36px}label{display:block}</style>
+<main><h1>ELYSIUM</h1><p>Companion dashboard · trusted home Wi-Fi · pairing expires automatically</p>
+<section><h2>Remote</h2><form id="nav" method="post" action="'''+action+'">'+controls+'''</form><div id="touchPad" role="group" aria-label="Swipe navigation pad">Swipe to move · tap to select</div><p id="remoteStatus" role="status">TV navigation works while the launcher is focused.</p></section>
+<section><h2>Phone keyboard</h2><form method="post" action="'''+action+'''"><input type="hidden" name="action" value="text"><label>Search on Elysium<input name="text" maxlength="180" required placeholder="Type a movie, show or game"></label><button>Send to TV search</button></form><p>Fills the launcher search field only. Does not submit or type into another app.</p></section>
+<section><h2>Media queue</h2><p>Build a list without interrupting the TV. The TV opens or searches an item only when someone chooses it.</p><form method="post" action="'''+action+'''"><input type="hidden" name="action" value="queue-add"><label>Title<input name="title" maxlength="100" required></label><label>Media link (optional)<input name="url" type="url" maxlength="600" placeholder="https://…"></label><button>Add to queue</button></form>'''+queue_content+'''</section></main>
+<script nonce="'''+nonce+'''">(()=>{const nav=document.getElementById('nav'),pad=document.getElementById('touchPad'),status=document.getElementById('remoteStatus');let start=null,busy=false;async function send(action){if(busy)return;busy=true;try{const r=await fetch(nav.getAttribute('action'),{method:'POST',body:new URLSearchParams({action}),credentials:'same-origin'});status.textContent=r.ok?'Sent to launcher if focused.':'Pairing unavailable; reopen Elysium to pair again.'}catch{status.textContent='Could not reach the TV.'}finally{busy=false}}nav.addEventListener('submit',e=>{if(!e.submitter)return;e.preventDefault();send(e.submitter.value)});pad.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY];pad.setPointerCapture(e.pointerId)});pad.addEventListener('pointerup',e=>{if(!start)return;const dx=e.clientX-start[0],dy=e.clientY-start[1];start=null;send(Math.max(Math.abs(dx),Math.abs(dy))<22?'select':Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy>0?'down':'up')});pad.addEventListener('pointercancel',()=>start=null)})()</script>'''
+
+
+def companion_manage_queue(app, nonce):
+    queue=companion_saved_queue(app)
+    out='<h2>Companion media queue</h2><p>Queued titles remain local after pairing expires. Choose them from Elysium or remove them here.</p>'
+    for item in queue:
+        out+=(f'<form method="post" action="/remote-queue-remove"><input type="hidden" name="token" value="{nonce}">'
+              f'<input type="hidden" name="item" value="{html.escape(item["id"],quote=True)}"><span>{html.escape(item["title"])}</span> <button>Remove</button></form>')
+    if queue:
+        out+=f'<form method="post" action="/remote-queue-clear"><input type="hidden" name="token" value="{nonce}"><button>Clear all queued titles</button></form>'
+    else:out+='<p>No queued titles.</p>'
+    return out
+
+
+def companion_remove_queue(app, item, session=None):
+    if session is not None and session.running:
+        with session.lock:
+            session.queue=[] if item is None else [q for q in session.queue if q["id"]!=item]
+            session.publish()
+        return
+    from elysium_update import atomic,regular
+    target=app/"phone-remote-state.js"
+    if not target.exists() and not target.is_symlink():return
+    if regular(target).stat().st_size>65536 or not target.read_text(encoding="utf-8").startswith("window.ElysiumRemoteState = "):
+        raise ValueError("An unrelated phone remote state file exists.")
+    current=companion_saved_queue(app)
+    queue=[] if item is None else [q for q in current if q["id"]!=item]
+    record={"id":"","active":False,"expires":0,"commands":[],"queue":queue}
+    atomic(target,("window.ElysiumRemoteState = "+json.dumps(record,ensure_ascii=True)+";\n").encode())
+
+
+class PhoneRemote:
+    """One time-limited, opt-in LAN navigation session. No desktop or shell access."""
+    ACTIONS=frozenset(("up","down","left","right","select","back","home","keyboard"))
+    def __init__(self,app,raw=""):
+        from http.server import BaseHTTPRequestHandler,HTTPServer
+        from secrets import token_urlsafe,compare_digest
+        from threading import Thread,Lock
+        from urllib.parse import parse_qs
+        from ipaddress import IPv4Address,IPv4Network
+        import time
+        self.app=app;self.address=remote_lan_address(raw);self.token=token_urlsafe(18)
+        self.id=token_urlsafe(12);self.expires=time.time()+600;self.deadline=time.monotonic()+600;self.commands=[];self.queue=companion_saved_queue(app);self.seq=0;self.peer=None;self.last=0.0;self.page_nonce=token_urlsafe(18)
+        self.lock=Lock();self.running=True;outer=self
+        allowed=IPv4Network(self.address+"/24",strict=False)
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def send(self,code,body):
+                body=body.encode()
+                self.send_response(code)
+                for k,v in (("Content-Type","text/html; charset=utf-8"),("Content-Length",str(len(body))),("Cache-Control","no-store"),("Referrer-Policy","same-origin"),("X-Content-Type-Options","nosniff"),("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; connect-src 'self'; script-src 'nonce-"+outer.page_nonce+"'")):self.send_header(k,v)
+                self.end_headers();self.wfile.write(body)
+            def permitted(self,path):
+                try:peer=IPv4Address(self.client_address[0])
+                except ValueError:return False
+                return outer.running and time.monotonic()<outer.deadline and peer in allowed and self.headers.get("Host")==outer.host and self.path.isascii() and compare_digest(self.path,path) and (outer.peer is None or outer.peer==str(peer))
+            def page(self):
+                self.send(200,companion_phone_page(outer.path,outer.queue,outer.page_nonce))
+            def do_GET(self):
+                if not self.permitted(outer.path):self.send(403,"Pairing link expired or unavailable.");return
+                with outer.lock:
+                    if outer.peer is None:outer.peer=self.client_address[0]
+                self.page()
+            def do_POST(self):
+                if not self.permitted(outer.path+"/command") or self.headers.get("Origin")!="http://"+outer.host:
+                    self.send(403,"Pairing link expired or invalid.");return
+                try:
+                    length=int(self.headers.get("Content-Length","0"))
+                    if not 0<length<3072:raise ValueError()
+                    fields=parse_qs(self.rfile.read(length).decode(),max_num_fields=4)
+                    action=fields.get("action",[""])[0]
+                    with outer.lock:
+                        now=time.monotonic()
+                        if action=="queue-add":
+                            if len(outer.queue)>=20:raise ValueError()
+                            title,url=companion_item(fields.get("title",[""])[0],fields.get("url",[""])[0])
+                            candidate=outer.queue+[dict(id=token_urlsafe(12),title=title,url=url)]
+                            if len(json.dumps(candidate,ensure_ascii=True))>35000:raise ValueError()
+                            outer.queue=candidate;outer.publish()
+                        elif action=="queue-remove":
+                            item=fields.get("item",[""])[0]
+                            outer.queue=[q for q in outer.queue if q["id"]!=item];outer.publish()
+                        elif action=="queue-clear":
+                            outer.queue=[];outer.publish()
+                        elif action in outer.ACTIONS or action=="text":
+                            payload={}
+                            if action=="text":
+                                text=fields.get("text",[""])[0].strip()
+                                if not text or len(text)>180 or any(ord(c)<32 for c in text):raise ValueError()
+                                payload={"text":text}
+                            if now-outer.last>=.08:
+                                outer.peer=self.client_address[0];outer.last=now;outer.seq+=1
+                                outer.commands.append({"seq":outer.seq,"action":action,"at":int(time.time()*1000),**payload})
+                                outer.commands=outer.commands[-24:];outer.publish()
+                        else:raise ValueError()
+                except (ValueError,OSError,UnicodeError):self.send(400,"Invalid remote action.");return
+                self.send_response(303);self.send_header("Location",outer.path);self.send_header("Cache-Control","no-store");self.end_headers()
+        class Server(HTTPServer):
+            def get_request(self):
+                sock,addr=super().get_request();sock.settimeout(3);return sock,addr
+        self.server=Server((self.address,0),Handler)
+        self.host=self.address+":"+str(self.server.server_port);self.path="/p/"+self.token
+        self.url="http://"+self.host+self.path
+        try:self.publish()
+        except BaseException:self.server.server_close();raise
+        def run():
+            try:
+                self.server.timeout=.5
+                while self.running and time.monotonic()<self.deadline:self.server.handle_request()
+            finally:
+                self.server.server_close();self.running=False
+                try:self.publish()
+                except OSError:pass
+        self.thread=Thread(target=run,daemon=True);self.thread.start()
+    def publish(self):
+        from elysium_update import atomic,regular
+        target=self.app/"phone-remote-state.js"
+        if target.exists() or target.is_symlink():
+            if regular(target).stat().st_size>65536 or not target.read_text(encoding="utf-8").startswith("window.ElysiumRemoteState = "):
+                raise ValueError("An unrelated phone remote state file exists.")
+        record={"id":self.id,"active":self.running,"expires":int(self.expires*1000),"commands":self.commands if self.running else [],"queue":self.queue}
+        atomic(target,("window.ElysiumRemoteState = "+json.dumps(record,ensure_ascii=True)+";\n").encode())
+    def stop(self):
+        self.running=False
+        self.thread.join(timeout=4)
+        self.publish()
+
+# Optional personal collector upgrade: data-only whitelist of the existing fleet response.
+OLD_FLEET="""def fleet_status(data):
+    nodes=data['nodes']
+    active=data.get('fleet',{}).get('requests_active')
+    return {'online':len({n['node_id'] for n in nodes if n.get('status')=='online'}),
+            'total':len({n['node_id'] for n in nodes}),'active':active if type(active) is int and active>=0 else '?',
+            'at':int(time.time()*1000)}
+"""
+NEW_FLEET="""def fleet_status(data):
+    nodes=data['nodes']
+    active=data.get('fleet',{}).get('requests_active')
+    # elysium-command-telemetry-v1: reuse the same fleet/status response.
+    sampled=[]
+    for n in nodes[:128]:
+        if not isinstance(n,dict):continue
+        name=n.get('node_id')
+        if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_. -]{1,72}",name):continue
+        state=n.get('status')
+        row={'name':name}
+        if isinstance(state,str) and state.lower() in ('online','offline','idle','busy','active','running','blocked','waiting','healthy','degraded','unavailable','unknown','reachable','down','completed'):
+            row['status']=state.lower()
+        for k in ('requests_active','gpu_memory_used_mib','gpu_memory_total_mib'):
+            value=n.get(k)
+            if type(value) is int and 0<=value<=1_000_000:row[k]=value
+        value=n.get('gpu_utilization_percent')
+        if type(value) in (int,float) and 0<=value<=100:row['gpu_utilization_percent']=value
+        sampled.append(row)
+    return {'online':len({n['node_id'] for n in nodes if n.get('status')=='online'}),
+            'total':len({n['node_id'] for n in nodes}),'active':active if type(active) is int and active>=0 else '?',
+            'at':int(time.time()*1000),'nodes':sampled}
+"""
+OLD_NORMAL="""        out['inventory']=known
+    return out
+
+@contextmanager"""
+NEW_NORMAL="""        out['inventory']=known
+    # elysium-command-telemetry-v1: whitelist optional aggregate response details.
+    fleet=data.get('Herd')
+    supplied=fleet.get('nodes') if isinstance(fleet,dict) else None
+    if isinstance(supplied,list):
+        nodes=[]
+        seen=set()
+        for item in supplied[:128]:
+            if not isinstance(item,dict):continue
+            name=item.get('name')
+            if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_. -]{1,72}",name) or name in seen:continue
+            seen.add(name)
+            row={'name':name}
+            state=item.get('status')
+            if isinstance(state,str) and state.lower() in ('online','offline','idle','busy','active','running','blocked','waiting','healthy','degraded','unavailable','unknown','reachable','down','completed'):
+                row['status']=state.lower()
+            for k in ('requests_active','gpu_memory_used_mib','gpu_memory_total_mib'):
+                value=item.get(k)
+                if type(value) is int and 0<=value<=1_000_000:row[k]=value
+            if row.get('gpu_memory_used_mib',0)>row.get('gpu_memory_total_mib',0):
+                row.pop('gpu_memory_used_mib',None)
+                row.pop('gpu_memory_total_mib',None)
+            value=item.get('gpu_utilization_percent')
+            if type(value) in (int,float) and 0<=value<=100:row['gpu_utilization_percent']=value
+            nodes.append(row)
+        out['telemetry']={'nodes':nodes}
+    return out
+
+@contextmanager"""
+MARK='elysium-command-telemetry-v1'
+PAIRS=(('monitor_core.py',OLD_FLEET,NEW_FLEET),('snapshot_io.py',OLD_NORMAL,NEW_NORMAL))
+
+def safe_dir(path):
+    from elysium_update import Install
+    return Install.directory(path)
+
+def safe_file(path):
+    from elysium_update import regular
+    return regular(path)
+
+def _write(path,data,mode):
+    fd,tmp=tempfile.mkstemp(prefix='.telemetry-',dir=path.parent)
+    temp=Path(tmp)
+    try:
+        with os.fdopen(fd,'wb') as f:
+            f.write(data);f.flush();os.fsync(f.fileno())
+        temp.chmod(mode)
+        os.replace(temp,path)
+    finally:temp.unlink(missing_ok=True)
+
+def upgrade_private_telemetry(app,apply=False):
+    app=safe_dir(Path(app).absolute())
+    safe_file(app/'private26.js')
+    changes=[]
+    for filename,old,new in PAIRS:
+        target=safe_file(app/filename)
+        original=target.read_bytes()
+        text=original.decode('utf-8')
+        # Preserve CRLF Windows files without affecting private constants.
+        nl='\r\n' if '\r\n' in text else '\n'
+        old=old.replace('\n',nl);new=new.replace('\n',nl)
+        if MARK in text:
+            if text.count(MARK)!=1:raise ValueError('Unexpected duplicate collector patch marker.')
+            changes.append((target,original,None))
+            continue
+        if text.count(old)!=1:raise ValueError('Collector differs from the supported original: '+filename)
+        result=text.replace(old,new)
+        ast.parse(result,filename=filename,feature_version=(3,9))
+        changes.append((target,original,result.encode('utf-8')))
+    pending=[x for x in changes if x[2] is not None]
+    if not pending:return 'Already enhanced; restart the existing collector if necessary.'
+    if len(pending)!=len(changes):
+        raise ValueError('Partial collector upgrade detected. Review the local backup first.')
+    if not apply:return 'Compatible personal collector. No files were changed.'
+    backup=app.parent/'.elysium-private-telemetry-backup'
+    backup.mkdir(mode=0o700,exist_ok=False)
+    modes={p:p.stat().st_mode for p,_,_ in pending}
+    try:
+        for path,data,_ in pending:
+            out=backup/path.name
+            with out.open('xb') as f:f.write(data);f.flush();os.fsync(f.fileno())
+        for path,_,data in pending:_write(path,data,modes[path])
+    except BaseException:
+        for path,original,_ in pending:
+            if path.read_bytes()!=original:_write(path,original,modes[path])
+        raise
+    return 'Enhanced existing collector. Backup: '+str(backup)+'. Restart the existing collector normally; no new scans were added.'
+
+# Repair Center is intentionally read-only until the user submits a specific,
+# authenticated native form. No browser profiles, network scans or credentials.
+REPAIR_HELPER_MINIMUM = (4, 4)
+REPAIR_EXTENSION_FILES = frozenset((
+    "helper.js", "history-core.js", "history-page.js", "history-view.js",
+    "history.css", "history.html", "launcher-history.js", "netflix-history.js",
+    "results.js", "rom-search.js", "start.css", "youtube-history.js",
+))
+
+
+def repair_report(install, play_lines=(), play_active=False):
+    from elysium_update import extension_status, Install, regular, FILES
+    checks = []
+    def add(name, status, detail, actions=()):
+        checks.append(dict(name=name, status=status, detail=detail, actions=list(actions)))
+    # Check a deliberately small fixed subset, not personal artwork/templates.
+    files = ["Elysium.html", "fit26.js", "glance-palette.js"]
+    files += ["private26.js"] if install.channel == "private" else ["launcher.js", "launcher.css", "profiles.js"]
+    bad = []
+    for name in files:
+        try:
+            path = regular(install.app/name)
+            if not path.stat().st_size: bad.append(name)
+        except (OSError, ValueError): bad.append(name)
+    for name in ("desktop_tools.py", "start_launcher.py", "elysium_update.py", "play_setup.py"):
+        try:
+            if not regular(install.root/name).stat().st_size: bad.append(name)
+        except (OSError, ValueError): bad.append(name)
+    add("Installation", "attention" if bad else "ok",
+        "Missing, empty or invalid core files: " + ", ".join(bad) + ". Use the documented repair/reinstall path; don't delete your existing installation."
+        if bad else "Core launcher and native helper files are present. This is a presence check, not a full integrity audit.")
+    try:
+        folder, missing = extension_status(install)
+        manifest = json.loads(regular(folder/"manifest.json").read_text(encoding="utf-8"))
+        # The popup scripts and dynamically injected scripts are known assets
+        # not all enumerated directly in manifest.content_scripts.
+        for name in REPAIR_EXTENSION_FILES:
+            p = folder/name
+            if not p.exists() and not p.is_symlink(): missing.append(name)
+            else: regular(p)
+        missing = sorted(set(missing))
+        allowed = {name for name in missing if "Results/"+name in FILES[install.channel]}
+        actions = []
+        if missing:
+            if "start.css" in missing: actions.append("stylesheet")
+            if allowed - {"start.css"}: actions.append("release")
+            add("Helper files", "attention", "Missing extension files: " + ", ".join(missing) +
+                ". Only allowlisted absent files can be restored; no existing files will be replaced.", actions)
+        else:
+            add("Helper files", "ok", "Known extension assets are present. Browser activation and permissions require manual verification.")
+        version = str(manifest.get("version", ""))
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", version) or len(version)>24:
+            add("Helper version", "attention", "The bundled manifest version is invalid. Use the documented installer.")
+        elif tuple(map(int,version.split("."))) < REPAIR_HELPER_MINIMUM:
+            add("Helper version", "attention", "Bundled Helper "+version+" is older than the known supported release. Check for Elysium updates, then load or reload the extension.")
+        else:
+            add("Helper version", "ok", "Bundled manifest reports "+version+". The version actually loaded in Brave is not visible here.")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        add("Helper files", "attention", "The manifest or extension directory is malformed, missing or unsafe. Reinstall using the documented instructions; nothing was changed.")
+    try:
+        command = find_brave()
+        add("Brave", "ok" if command else "attention", "Brave was found." if command else "Brave was not found. Use the official setup.", () if command else ("brave",))
+    except (OSError, subprocess.SubprocessError):
+        add("Brave", "unknown", "Could not complete the local browser check.")
+    if play_active:
+        add("Play setup", "running", "A setup job is currently active. View its live progress before retrying.")
+    elif play_lines:
+        problems = sum(bool(re.search(r"could not finish|did not finish|did not complete|setup stopped|not auto-detected|did not confirm|failed|canceled|stopped:", line, re.I)) for line in play_lines)
+        add("Play setup", "attention" if problems else "reported", f"{problems} possible issue(s) in the most recent setup log." if problems else "No known failure phrases found in this session's setup log; this is not proof that every game client works.")
+    else:
+        add("Play setup", "unknown", "No setup result recorded in this helper session.")
+    add("Updater", "attention" if (install.state/"pending").exists() else "reported",
+        "An interrupted update record remains. Reopen the desktop launcher for its normal recovery, or use the documented installer." if (install.state/"pending").exists() else
+        "Offline check complete. Use Check for updates to compare with GitHub; Repair Center does not contact it automatically.")
+    return checks
+
+
+def restore_missing_release_extension(install):
+    """Restore *absent* allowlisted extension files from the exact installed
+    stable release. The existing updater verifies repository, SHA256, size,
+    edition, archive and filenames. Do not replace manifests or user files."""
+    from elysium_update import latest, fetch, payload, FILES, Install, extension_status, regular
+    from secrets import compare_digest
+    folder, _ = extension_status(install)
+    missing = []
+    for name in REPAIR_EXTENSION_FILES:
+        target = folder/name
+        if target.exists() or target.is_symlink():
+            regular(target)
+        elif "Results/"+name in FILES[install.channel]:
+            missing.append(name)
+    if not missing:
+        return "No eligible missing files; existing files were left unchanged."
+    version, asset = latest(install.channel)
+    if version != install.version or not asset:
+        raise ValueError("No verified release matching this installed version is available. Use the documented installer/recovery; no files were changed.")
+    url, digest, size = asset
+    data = fetch(url, size)
+    if len(data) != size or not compare_digest(hashlib.sha256(data).hexdigest(), digest):
+        raise ValueError("Release download could not be verified.")
+    files = payload(data, install.channel, version)
+    done = []
+    for name in sorted(missing):
+        entry = "Results/"+name
+        if entry not in files or not files[entry]: continue
+        Install.directory(folder)
+        target=folder/name
+        try:
+            write_new(target, files[entry], 0o644)
+            done.append(name)
+        except FileExistsError: continue
+    return ("Restored "+", ".join(done)+". " if done else "No missing assets were available in this release. ") + "Review the remaining checks; existing files were not overwritten."
+
+
+def couch_volume(action):
+    """Relative system volume, with fixed commands and no elevation."""
+    if action not in ("up","down","mute"):
+        raise ValueError("Unknown volume action.")
+    if os.name == "nt":
+        import ctypes
+        # Standard Windows virtual media keys; no shell or injected text.
+        code = {"mute":0xAD,"down":0xAE,"up":0xAF}[action]
+        ctypes.windll.user32.keybd_event(code, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(code, 0, 2, 0)
+    else:
+        executable = shutil.which("wpctl")
+        if executable:
+            args = ["set-mute","@DEFAULT_AUDIO_SINK@","toggle"] if action=="mute" else ["set-volume","-l","1.0","@DEFAULT_AUDIO_SINK@","5%+" if action=="up" else "5%-"]
+        else:
+            executable = shutil.which("pactl")
+            if executable:
+                args = ["set-sink-mute","@DEFAULT_SINK@","toggle"] if action=="mute" else ["set-sink-volume","@DEFAULT_SINK@","+5%" if action=="up" else "-5%"]
+            else:
+                executable = shutil.which("amixer")
+                args = ["sset","Master","toggle" if action=="mute" else "5%+" if action=="up" else "5%-"]
+        if not executable:
+            raise ValueError("No supported system audio controller is available. Use your OS volume controls.")
+        # Limit volume to 100% for PipeWire. Other audio backends obey their
+        # own configured limits and increment the existing system volume.
+        subprocess.run([executable,*args],check=True,timeout=8,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    return {"up":"Volume increased.","down":"Volume decreased.","mute":"Mute toggled."}[action]
+
+
+def couch_suspend():
+    """Called once only when an explicitly scheduled sleep timer expires."""
+    if os.name == "nt":
+        import ctypes
+        function=ctypes.windll.powrprof.SetSuspendState
+        function.argtypes=[ctypes.c_ubyte]*3
+        function.restype=ctypes.c_ubyte
+        if not function(0,0,0):
+            raise OSError("Windows declined the suspend request.")
+    else:
+        executable=shutil.which("systemctl")
+        if not executable:
+            raise ValueError("System sleep is unavailable on this installation.")
+        subprocess.run([executable,"suspend"],check=True,timeout=12,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    return "Sleep requested."
+
+
+class CouchSleep:
+    """One deadline at a time, with no thread or idle polling."""
+    OPTIONS=(15,30,60,90,120)
+    def __init__(self, clock=None):
+        import time
+        self.clock=clock or time.monotonic
+        self.deadline=None
+        self.status="No sleep timer is active."
+    def arm(self, minutes):
+        if type(minutes) is not int or minutes not in self.OPTIONS:
+            raise ValueError("Choose one of the displayed sleep durations.")
+        self.deadline=self.clock()+minutes*60
+        self.status=f"Sleep scheduled in {minutes} minutes."
+    def cancel(self):
+        self.deadline=None
+        self.status="Sleep timer cancelled."
+    def remaining(self):
+        return None if self.deadline is None else max(0,self.deadline-self.clock())
+    def expire(self, busy=False, suspend=None):
+        remaining=self.remaining()
+        if remaining is None or remaining>0:
+            return False
+        self.deadline=None
+        if busy:
+            self.status="Sleep cancelled because Play Setup is running."
+            return False
+        try:
+            self.status=(suspend or couch_suspend)()
+            return True
+        except (OSError,ValueError,subprocess.SubprocessError) as err:
+            self.status="Could not sleep: "+str(err)
+            return False
+
+
+def appliance_files(root, channel):
+    """Exact owned Linux paths and payloads; no PATH or DE settings modified."""
+    if channel not in ("public","private"):raise ValueError("Unknown edition.")
+    suffix="-private" if channel=="private" else ""
+    script=root/"desktop_tools.py"
+    python=Path(sys.executable).resolve()
+    # Desktop Entry Exec quoting is distinct from shell quoting. Literal % is
+    # doubled to prevent field expansion; quotes/backslashes are escaped.
+    def arg(x):
+        value=str(x)
+        if any(ord(c)<32 for c in value):raise ValueError("Unsupported launcher path.")
+        return '"'+value.replace("\\","\\\\").replace('"','\\"').replace('$','\\$').replace('`','\\`').replace('%','%%')+'"'
+    command=f"{arg(python)} {arg(script)} --appliance"
+    entry=(f"[Desktop Entry]\nType=Application\nName=Elysium TV{suffix}\nComment=Elysium user-owned TV mode\nExec={command}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
+    shell=("#!/bin/sh\n# Elysium user-owned return command\n"
+           f"nohup {shlex.quote(str(python))} {shlex.quote(str(script))} --appliance-return </dev/null >/dev/null 2>&1 &\n")
+    return {Path.home()/".config/autostart"/("elysium-tv"+suffix+".desktop"):(entry.encode(),0o644),
+            Path.home()/".local/bin"/("elysium-return"+suffix):(shell.encode(),0o755)}
+
+
+def appliance_windows_links(root, channel, enable):
+    """User-only startup and return shortcuts; never replace unrelated files."""
+    ps=shutil.which("powershell.exe")
+    if not ps:raise ValueError("Windows PowerShell is not available.")
+    if channel not in ("public","private"):raise ValueError("Unknown edition.")
+    py=Path(sys.executable).resolve();quiet=py.with_name("pythonw.exe")
+    env=dict(os.environ,ELY_ROOT=str(root),ELY_EXE=str(quiet if quiet.is_file() else py),
+             ELY_SUFFIX="-Private" if channel=="private" else "",ELY_ENABLE="1" if enable else "0")
+    code=r'''
+$ErrorActionPreference='Stop'
+$w=New-Object -ComObject WScript.Shell
+$startup=[Environment]::GetFolderPath('Startup')
+$desktop=[Environment]::GetFolderPath('DesktopDirectory')
+if (!$startup -or !$desktop) {throw 'Cannot locate user startup or desktop folder.'}
+$scriptName=Join-Path $env:ELY_ROOT 'desktop_tools.py'
+$items=@(@{Folder=$startup;Name=('Elysium-TV'+$env:ELY_SUFFIX+'.lnk');Arg='--appliance';Key=''},@{Folder=$desktop;Name=('Elysium-Return'+$env:ELY_SUFFIX+'.lnk');Arg='--appliance-return';Key='CTRL+ALT+HOME'})
+foreach($i in $items){
+ $out=Join-Path $i.Folder $i.Name
+ $args='"'+$scriptName+'" '+$i.Arg
+ if(Test-Path -LiteralPath $out){
+   $old=$w.CreateShortcut($out)
+   if($env:ELY_ENABLE -eq '1' -and ($old.TargetPath -ne $env:ELY_EXE -or $old.Arguments -ne $args)){throw "Unrelated shortcut exists: $out"}
+ }
+}
+foreach($i in $items){
+ $out=Join-Path $i.Folder $i.Name
+ if($env:ELY_ENABLE -ne '1'){if(Test-Path -LiteralPath $out){$old=$w.CreateShortcut($out);if($old.TargetPath -eq $env:ELY_EXE -and $old.Arguments -eq ('"'+$scriptName+'" '+$i.Arg)){Remove-Item -LiteralPath $out}};continue}
+ if(Test-Path -LiteralPath $out){continue}
+ $tmp=Join-Path $i.Folder ('.elysium-'+[guid]::NewGuid()+'.lnk')
+ try{
+  $s=$w.CreateShortcut($tmp);$s.TargetPath=$env:ELY_EXE;$s.Arguments='"'+$scriptName+'" '+$i.Arg;$s.WorkingDirectory=$env:ELY_ROOT
+  if($i.Key){$s.Hotkey=$i.Key}
+  $s.Description='Elysium optional television mode';$s.Save();[IO.File]::Move($tmp,$out)
+ }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}}
+}
+'''
+    result=subprocess.run([ps,"-NoProfile","-NonInteractive","-Command",code],env=env,
+                          capture_output=True,text=True,timeout=20,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    if result.returncode:raise ValueError("Could not change TV mode shortcuts: "+result.stderr.strip()[:300])
+
+
+def appliance_configure(root, channel, enable):
+    root=Path(root)
+    if os.name=="nt":
+        appliance_windows_links(root,channel,enable)
+    elif sys.platform.startswith("linux"):
+        files=appliance_files(root,channel)
+        # Validate both destinations first so an unrelated existing command
+        # cannot cause a partially applied operation.
+        for path,(data,mode) in files.items():
+            if path.exists() or path.is_symlink():
+                if enable and (path.is_symlink() or not path.is_file() or path.read_bytes()!=data):
+                    raise ValueError(f"Unrelated or changed TV mode file: {path}")
+        for path,(data,mode) in files.items():
+            if enable:write_new(path,data,mode)
+            elif path.is_file() and not path.is_symlink() and path.read_bytes()==data:path.unlink()
+    else:raise ValueError("TV mode is supported on Windows and Linux.")
+    return "TV mode enabled for this user." if enable else "TV mode disabled."
+
+
+def appliance_focus(channel):
+    """Focus a known Elysium window where the desktop supports it."""
+    title="Elysium — Personal" if channel=="private" else "Elysium"
+    titles=(title,title+" - Brave",title+" — Brave")
+    if os.name=="nt":
+        import ctypes
+        from ctypes import wintypes
+        user=ctypes.windll.user32;kernel=ctypes.windll.kernel32
+        query=kernel.QueryFullProcessImageNameW;query.argtypes=[wintypes.HANDLE,wintypes.DWORD,wintypes.LPWSTR,ctypes.POINTER(wintypes.DWORD)]
+        kernel.OpenProcess.restype=wintypes.HANDLE;kernel.OpenProcess.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]
+        kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+        callback=ctypes.WINFUNCTYPE(wintypes.BOOL,wintypes.HWND,wintypes.LPARAM)
+        user.IsWindowVisible.argtypes=[wintypes.HWND];user.GetWindowTextW.argtypes=[wintypes.HWND,wintypes.LPWSTR,ctypes.c_int]
+        user.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
+        user.ShowWindow.argtypes=[wintypes.HWND,ctypes.c_int];user.SetForegroundWindow.argtypes=[wintypes.HWND]
+        user.EnumWindows.argtypes=[callback,wintypes.LPARAM]
+        focused=[]
+        @callback
+        def enum(hwnd,lparam):
+            if not user.IsWindowVisible(hwnd):return True
+            text=ctypes.create_unicode_buffer(256);user.GetWindowTextW(hwnd,text,256)
+            if text.value not in titles:return True
+            pid=wintypes.DWORD();user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
+            process=kernel.OpenProcess(0x1000,False,pid.value)
+            if not process:return True
+            try:
+                path=ctypes.create_unicode_buffer(1024);size=wintypes.DWORD(len(path))
+                if not query(process,0,path,ctypes.byref(size)) or Path(path.value).name.lower()!="brave.exe":return True
+                user.ShowWindow(hwnd,9)
+                if user.SetForegroundWindow(hwnd):focused.append(True);return False
+            finally:kernel.CloseHandle(process)
+            return True
+        user.EnumWindows(enum,0)
+        return bool(focused)
+    wmctrl=shutil.which("wmctrl")
+    if wmctrl and os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        try:
+            result=subprocess.run([wmctrl,"-l","-p"],capture_output=True,text=True,timeout=3,check=True)
+            for line in result.stdout.splitlines()[:500]:
+                pieces=line.split(None,4)
+                if len(pieces)!=5 or pieces[4] not in titles or not re.fullmatch(r"0x[0-9a-fA-F]+",pieces[0]) or not pieces[2].isdigit():continue
+                exe=Path("/proc")/pieces[2]/"exe"
+                if "brave" not in Path(os.readlink(exe)).name.lower():continue
+                return subprocess.run([wmctrl,"-ia",pieces[0]],timeout=3,check=False).returncode==0
+        except (OSError,subprocess.SubprocessError):pass
+    return False
+
+
+def appliance_launch(root, returning=False):
+    """Open the existing Brave profile fullscreen; no kiosk lock or sign-in changes."""
+    import time
+    from urllib.request import build_opener,ProxyHandler
+    from elysium_update import PORTS,regular
+    root=Path(root);app=root/"Elysium" if (root/"Elysium").is_dir() else root
+    entry=regular(app/"Elysium.html")
+    channel="private" if (app/"private26.js").is_file() else "public"
+    helper=regular(root/"elysium_update.py")
+    command=find_brave()
+    if not command:raise ValueError("Brave is not installed.")
+    flags={"creationflags":subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}
+    def endpoint():
+        try:
+            with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{PORTS[channel]}/desktop",timeout=.5) as response:
+                body=html.unescape(response.read(128*1024).decode("utf-8"))
+            return "Elysium Launcher Setup" in body and "Install: "+str(root)+"</p>" in body
+        except (OSError,ValueError):return False
+    if not endpoint():
+        proc=subprocess.Popen([sys.executable,str(helper),"--channel",channel],cwd=root,
+                              stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
+        for _ in range(25):
+            if endpoint():break
+            if proc.poll() is not None:raise ValueError("The Elysium helper did not start.")
+            time.sleep(.2)
+        else:
+            proc.terminate()
+            raise ValueError("The Elysium helper did not respond.")
+    if returning and appliance_focus(channel):return
+    subprocess.Popen([*command,"--new-window","--start-fullscreen",entry.as_uri()],cwd=root,
+                     stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
+
+
+# Optional wake-on-LAN. Native local settings only; no scanning, forwarding,
+# automatic wakes, arbitrary URLs, or credentials.
+WOL_CLIENTS={"none":("No client",None),"steam":("Steam Link","elysium://steam"),"moon":("Moonlight","elysium://moon")}
+
+
+def wol_values(mac,broadcast,client="none",show=False):
+    import ipaddress
+    mac=str(mac).strip().lower()
+    if not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}|(?:[0-9a-f]{2}-){5}[0-9a-f]{2}|[0-9a-f]{12}",mac):
+        raise ValueError("Use the gaming PC's six-byte Ethernet MAC address.")
+    raw=bytes.fromhex(mac.replace(":","").replace("-",""))
+    if not any(raw) or raw[0]&1:
+        raise ValueError("Use a unicast hardware MAC, not a group or all-zero address.")
+    dest=ipaddress.IPv4Address(str(broadcast).strip())
+    rfc1918=(ipaddress.IPv4Network("10.0.0.0/8"),ipaddress.IPv4Network("172.16.0.0/12"),ipaddress.IPv4Network("192.168.0.0/16"))
+    if not any(dest in net for net in rfc1918):
+        raise ValueError("Enter the broadcast address of your local private LAN, not a public or general broadcast.")
+    if client not in WOL_CLIENTS or type(show) is not bool:
+        raise ValueError("Choose a supported client and shortcut setting.")
+    return {"mac":":".join(f"{x:02x}" for x in raw),"broadcast":str(dest),"client":client,"show":show}
+
+
+def wol_interfaces():
+    """Read only this device's configured IPv4 interfaces. No traffic/probes."""
+    if os.name=="nt":
+        ps=shutil.which("powershell.exe")
+        if not ps:raise ValueError("PowerShell is needed to verify local network addresses.")
+        cmd=[ps,"-NoProfile","-NonInteractive","-Command",
+             "Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred | Select-Object IPAddress,PrefixLength | ConvertTo-Json -Compress"]
+        result=subprocess.run(cmd,capture_output=True,text=True,timeout=10,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+        values=json.loads(result.stdout or "[]")
+        if isinstance(values,dict):values=[values]
+        return [(x["IPAddress"],x["PrefixLength"]) for x in values]
+    if sys.platform.startswith("linux"):
+        ip=shutil.which("ip")
+        if not ip:raise ValueError("The iproute2 utility is needed to verify local network addresses.")
+        result=subprocess.run([ip,"-j","-4","address","show","up"],capture_output=True,text=True,timeout=5,check=True)
+        values=json.loads(result.stdout)
+        return [(a["local"],a["prefixlen"]) for item in values for a in item.get("addr_info",[]) if a.get("family")=="inet"]
+    raise ValueError("Wake-on-LAN supports Windows and Linux.")
+
+
+def wol_source(broadcast,interfaces=None):
+    """Require an actual configured private-subnet broadcast, not a unicast
+    machine address falsely presented as a broadcast. Bind to its local IP."""
+    import ipaddress
+    dest=ipaddress.IPv4Address(broadcast)
+    nets=(ipaddress.IPv4Network("10.0.0.0/8"),ipaddress.IPv4Network("172.16.0.0/12"),ipaddress.IPv4Network("192.168.0.0/16"))
+    for address,prefix in wol_interfaces() if interfaces is None else interfaces:
+        try:iface=ipaddress.IPv4Interface(f"{address}/{int(prefix)}")
+        except (ValueError,TypeError):continue
+        if iface.network.prefixlen>30 or not any(iface.network.subnet_of(n) for n in nets):continue
+        if iface.ip not in (iface.network.network_address,iface.network.broadcast_address) and iface.network.broadcast_address==dest:
+            return str(iface.ip)
+    raise ValueError("That address is not the broadcast of a currently configured private IPv4 subnet on this device. Connect to the gaming PC's LAN and verify its subnet in network settings.")
+
+
+def wol_config_file(install,create=False):
+    from elysium_update import Install
+    directory=Path.home()/".elysium-wol"
+    if create:directory.mkdir(mode=0o700,exist_ok=True)
+    if directory.exists() or directory.is_symlink():Install.directory(directory)
+    # Private/public and different local installations never share a target.
+    key=hashlib.sha256(str(install.root).encode("utf-8")).hexdigest()[:20]
+    return directory/(install.channel+"-"+key+".json")
+
+
+def wol_load(install):
+    from elysium_update import regular
+    p=wol_config_file(install)
+    if not p.exists() and not p.is_symlink():return None
+    if regular(p).stat().st_size>1024:raise ValueError("The wake settings file exceeds its limit.")
+    record=json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(record,dict) or set(record)!={"mac","broadcast","client","show"}:
+        raise ValueError("Invalid local wake settings.")
+    return wol_values(**record)
+
+
+def wol_marker(install):
+    """Generated file is only a boolean; no MAC, address or other config."""
+    from elysium_update import regular,atomic,Install
+    path=Install.directory(install.app)/"wol-play-state.js"
+    if path.exists() or path.is_symlink():regular(path)
+    config=wol_load(install)
+    atomic(path,b"window.ElysiumWakePlay = "+(b"true" if config and config["show"] else b"false")+b";\n")
+
+
+def wol_save(install,mac,broadcast,client="none",show=False):
+    from elysium_update import regular,atomic
+    config=wol_values(mac,broadcast,client,show)
+    wol_source(config["broadcast"])
+    p=wol_config_file(install,True)
+    if p.exists() or p.is_symlink():regular(p)
+    atomic(p,json.dumps(config,sort_keys=True).encode())
+    if os.name!="nt":p.chmod(0o600)
+    wol_marker(install)
+    return "Saved local wake settings. No packet was sent. Reload Elysium if you changed the optional Play shortcut."
+
+
+def wol_forget(install):
+    from elysium_update import regular
+    p=wol_config_file(install)
+    if p.exists() or p.is_symlink():regular(p).unlink()
+    wol_marker(install)
+    return "Wake settings removed. No packet was sent. Reload Elysium."
+
+
+def wol_send(install):
+    import socket
+    config=wol_load(install)
+    if not config:raise ValueError("Save the gaming PC settings first.")
+    source=wol_source(config["broadcast"])
+    mac=bytes.fromhex(config["mac"].replace(":",""))
+    packet=b"\xff"*6+mac*16
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1)
+        sock.bind((source,0))
+        sock.settimeout(2)
+        if sock.sendto(packet,(config["broadcast"],9))!=len(packet):
+            raise OSError("The wake packet was not sent completely.")
+    return "One wake packet was sent. This does not prove the PC powered on. Allow time for startup, then select the remote-play client."
+
+
+def wol_page(install,nonce):
+    config=wol_load(install)
+    display=config or {"mac":"","broadcast":"","client":"none","show":False}
+    esc=html.escape
+    options="".join(f'<option value="{k}"'+(" selected" if k==display["client"] else "")+'>'+esc(v[0])+'</option>' for k,v in WOL_CLIENTS.items())
+    out='<p>Wake one PC on your current private LAN. Enable Wake-on-LAN in the target PC’s firmware and Ethernet settings. This cannot wake a PC across the internet or Tailscale.</p>'
+    if config:
+        out+=(f'<form method="post" action="/wol-send"><input type="hidden" name="token" value="{nonce}">'
+              '<button type="submit">Send one wake packet</button></form>')
+        label,uri=WOL_CLIENTS[config["client"]]
+        if uri:out+=f'<p><a href="{uri}">Open {esc(label)}</a> (separate click; only if already installed and configured).</p>'
+    out+=(f'<form method="post" action="/wol-save"><input type="hidden" name="token" value="{nonce}">'
+          f'<label>Gaming PC Ethernet MAC<input name="mac" maxlength="17" placeholder="00:11:22:33:44:55" value="{esc(display["mac"],quote=True)}" required></label>'
+          f'<label>Local LAN broadcast IPv4<input name="broadcast" maxlength="15" placeholder="192.168.1.255" value="{esc(display["broadcast"],quote=True)}" required></label>'
+          f'<label>Remote-play client<select name="client">{options}</select></label>'
+          '<label><input type="checkbox" name="show" value="yes"'+(" checked" if display["show"] else "")+'> Show Wake gaming PC in Play</label>'
+          '<button type="submit">Save settings (do not wake)</button></form>')
+    if config:
+        out+=(f'<form method="post" action="/wol-forget"><input type="hidden" name="token" value="{nonce}">'
+              '<button type="submit">Forget saved wake settings</button></form>')
+    return out+'<p>Configuration stays on this user account, outside the app installation so updates and reinstalls at the same path preserve it. Use Forget saved wake settings to erase it. It is not included in a transferable profile.</p>'
+
+
+# Local-machine dashboard. Sample on a user-opened page only; no background
+# process or network request. Missing/unsupported fields remain unavailable.
+def _htpc_command(argv, timeout=3):
+    kwargs={"creationflags":subprocess.CREATE_NO_WINDOW} if os.name=="nt" else {}
+    return subprocess.run(argv,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL,text=True,errors="replace",timeout=timeout,check=True,**kwargs).stdout.strip()
+
+
+def _htpc_cpu_sample(path=Path("/proc/stat")):
+    fields=path.read_text().splitlines()[0].split()
+    if fields[0]!="cpu" or len(fields)<9:raise ValueError("CPU counters unavailable.")
+    counters=list(map(int,fields[1:9])) # guest time is already included in user/nice
+    return sum(counters),counters[3]+counters[4]
+
+
+def _htpc_cpu_delta(before,after):
+    dt=after[0]-before[0]; idle=after[1]-before[1]
+    if dt<=0 or not 0<=idle<=dt:return None
+    return round(100*(dt-idle)/dt)
+
+
+def _htpc_linux_temperature(root=Path("/sys")):
+    """Limit to identifiable CPU/package sensors, not generic chassis zones."""
+    values=[]
+    for chip in sorted((root/"class/hwmon").glob("hwmon*"))[:32]:
+        try:name=(chip/"name").read_text().strip()
+        except OSError:continue
+        if name not in ("coretemp","k10temp","zenpower","cpu_thermal","soc_thermal"):continue
+        for p in sorted(chip.glob("temp*_input"))[:32]:
+            try:
+                label=p.with_name(p.name.replace("_input","_label"))
+                desc=label.read_text().strip().lower() if label.is_file() else ""
+                # AMD Tctl is a control value with possible offset. Prefer Tdie;
+                # Intel Package sensors represent package temperature.
+                if name=="coretemp" and not re.match(r"package id [0-9]+$",desc):continue
+                if name in ("k10temp","zenpower") and desc!="tdie":continue
+                value=int(p.read_text())/1000
+                if -20<=value<=150:values.append(value)
+            except (OSError,ValueError):continue
+    for zone in sorted((root/"class/thermal").glob("thermal_zone*"))[:32]:
+        try:
+            kind=(zone/"type").read_text().strip().lower()
+            if kind not in ("cpu-thermal","cpu_thermal","cpu-therm","x86_pkg_temp","soc-thermal","soc_thermal"):continue
+            value=int((zone/"temp").read_text())/1000
+            if -20<=value<=150:values.append(value)
+        except (OSError,ValueError):continue
+    return round(max(values),1) if values else None
+
+
+def _htpc_windows_snapshot():
+    ps=shutil.which("powershell.exe")
+    if not ps:return {}
+    cmd=("$ErrorActionPreference='SilentlyContinue';"
+         "$cpu=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter \"Name='_Total'\";"
+         "$os=Get-CimInstance Win32_OperatingSystem;"
+         "$adapters=@(Get-NetAdapter -Physical | Select-Object Status);"
+         "[pscustomobject]@{cpu=$cpu.PercentProcessorTime;total=$os.TotalVisibleMemorySize;"
+         "free=$os.FreePhysicalMemory;adapters=$adapters}|ConvertTo-Json -Compress -Depth 3")
+    data=json.loads(_htpc_command([ps,"-NoProfile","-NonInteractive","-Command",cmd],8) or "{}")
+    return data if isinstance(data,dict) else {}
+
+
+def htpc_snapshot(install):
+    import platform,time
+    report={k:"Unavailable" for k in ("CPU load","CPU temperature","Memory","Install volume","Audio output","Network link")}
+    report["Operating system"]=platform.system()+" "+platform.release()
+    report["Logical CPUs"]=str(os.cpu_count()) if os.cpu_count() else "Unavailable"
+    try:
+        d=shutil.disk_usage(install.root)
+        report["Install volume"]=f"{d.free/1024**3:.1f} GiB free of {d.total/1024**3:.1f} GiB on the Elysium volume"
+    except OSError:pass
+    if sys.platform.startswith("linux"):
+        try:
+            first=_htpc_cpu_sample();time.sleep(.18);cpu=_htpc_cpu_delta(first,_htpc_cpu_sample())
+            if cpu is not None:report["CPU load"]=f"{cpu}% busy (brief local sample)"
+        except (OSError,ValueError,IndexError):pass
+        try:
+            t=_htpc_linux_temperature()
+            if t is not None:report["CPU temperature"]=f"{t:g} °C (highest identified CPU/SoC sensor)"
+        except (OSError,ValueError):pass
+        try:
+            mem={line.split(":")[0]:int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines() if ":" in line and len(line.split())>=2}
+            if 0<=mem["MemAvailable"]<=mem["MemTotal"] and mem["MemTotal"]>0:
+                report["Memory"]=f"{(mem['MemTotal']-mem['MemAvailable'])/1048576:.1f} GiB in use of {mem['MemTotal']/1048576:.1f} GiB"
+        except (OSError,ValueError,KeyError,IndexError):pass
+        try:
+            states=[]
+            for p in sorted(Path("/sys/class/net").iterdir())[:64]:
+                if p.name=="lo":continue
+                try:
+                    # Physical link only; virtual bridges/tunnels do not imply an Internet connection.
+                    if (p/"device").exists():states.append((p/"operstate").read_text().strip())
+                except OSError:pass
+            if states:report["Network link"]=f"{states.count('up')} physical interface(s) up of {len(states)} reported; no Internet/host probe"
+        except OSError:pass
+        try:
+            wpctl=shutil.which("wpctl")
+            if wpctl:
+                value=_htpc_command([wpctl,"get-volume","@DEFAULT_AUDIO_SINK@"])
+                m=re.fullmatch(r"Volume:\s*([0-9]+(?:\.[0-9]+)?)\s*(\[MUTED\])?",value)
+                if m:
+                    level=float(m[1])
+                    if 0<=level<=10:report["Audio output"]=f"{round(level*100)}% volume · "+("muted" if m[2] else "not muted")+" (default sink)"
+            elif shutil.which("pactl"):
+                p=shutil.which("pactl")
+                v=_htpc_command([p,"get-sink-volume","@DEFAULT_SINK@"]);m=_htpc_command([p,"get-sink-mute","@DEFAULT_SINK@"])
+                levels=[int(x) for x in re.findall(r"/\s*([0-9]{1,4})%",v)]
+                if levels and re.fullmatch(r"Mute: (yes|no)",m):
+                    report["Audio output"]=f"{round(sum(levels)/len(levels))}% average channel volume · "+("muted" if m.endswith("yes") else "not muted")+" (default sink)"
+        except (OSError,ValueError,subprocess.SubprocessError):pass
+    elif os.name=="nt":
+        try:
+            data=_htpc_windows_snapshot()
+            cpu=data.get("cpu")
+            if type(cpu) in (int,float) and 0<=cpu<=100:report["CPU load"]=f"{cpu:g}% busy (Windows performance counter)"
+            total,free=data.get("total"),data.get("free")
+            if type(total) in (int,float) and type(free) in (int,float) and 0<=free<=total and total>0:
+                report["Memory"]=f"{(total-free)/1048576:.1f} GiB in use of {total/1048576:.1f} GiB"
+            adapters=data.get("adapters")
+            if isinstance(adapters,list) and adapters:
+                report["Network link"]=f"{sum(isinstance(x,dict) and x.get('Status')=='Up' for x in adapters)} physical interface(s) up of {len(adapters)} reported; no Internet/host probe"
+            # ACPI thermal zones are not reliable evidence of CPU-package
+            # temperature. Windows audio endpoint telemetry is not queried.
+        except (OSError,ValueError,TypeError,subprocess.SubprocessError):pass
+    return report
+
+
+def htpc_page(install):
+    items=htpc_snapshot(install)
+    out='<p>This device only, sampled when this page opens. No homelab access or continuous monitoring.</p><div class="htpcCards">'
+    for label,value in items.items():
+        out+='<section><h2>'+html.escape(label)+'</h2><p>'+html.escape(value)+'</p></section>'
+    out+='</div><p>Unavailable means the OS did not expose a supported reliable reading. Link state is not a connection or throughput test.</p><p><a href="/htpc">Refresh local snapshot</a> · <a href="/couch">System volume and sleep</a> · <a href="/repair">Repair Center</a></p>'
+    return out
+
+
+REMOTE_PLAY_CLIENTS={
+    "xbox":("Xbox Remote Play","https://www.xbox.com/remoteplay","Pair and sign in using Xbox's own controls."),
+    "ps5":("PlayStation / chiaki-ng","elysium://ps5","Register your console inside chiaki-ng."),
+    "steam":("Steam Link / Remote Play","elysium://steam","Enable Remote Play and pair within Steam."),
+    "moon":("Moonlight","elysium://moon","Configure Sunshine or a supported host, then pair in Moonlight."),
+}
+REMOTE_PLAY_LINUX={"ps5":"chiaki-ng","steam":"steamlink","moon":"moonlight"}
+
+
+def remote_play_values(client,label,address):
+    import ipaddress
+    if client not in REMOTE_PLAY_CLIENTS:raise ValueError("Select a known remote-play client.")
+    if not isinstance(label,str) or len(label)>70 or any(ord(c)<32 for c in label):raise ValueError("Use a short plain-text host label.")
+    label=label.strip()
+    if not label:raise ValueError("Enter a device label.")
+    address=str(address).strip()
+    if address:
+        # Literal private IPv4 (including CGNAT/Tailscale), only as a local
+        # reminder for the user. No probe until they explicitly request one.
+        addr=ipaddress.IPv4Address(address)
+        networks=(ipaddress.IPv4Network("10.0.0.0/8"),ipaddress.IPv4Network("172.16.0.0/12"),ipaddress.IPv4Network("192.168.0.0/16"),ipaddress.IPv4Network("100.64.0.0/10"))
+        if not any(addr in n and addr not in (n.network_address,n.broadcast_address) for n in networks):raise ValueError("Use a private or Tailscale IPv4 address, or leave it blank.")
+        address=str(addr)
+    return {"client":client,"label":label,"address":address}
+
+
+def remote_play_file(install,create=False):
+    from elysium_update import Install
+    directory=Path.home()/".elysium-remote-play"
+    if create:directory.mkdir(mode=0o700,exist_ok=True)
+    if directory.exists() or directory.is_symlink():Install.directory(directory)
+    key=hashlib.sha256(str(install.root).encode("utf-8")).hexdigest()[:20]
+    return directory/(install.channel+"-"+key+".json")
+
+
+def remote_play_targets(install):
+    from elysium_update import regular
+    path=remote_play_file(install)
+    if not path.exists() and not path.is_symlink():return []
+    if regular(path).stat().st_size>4096:raise ValueError("Remote-play settings exceed the limit.")
+    data=json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data,list) or len(data)>8:raise ValueError("Invalid saved target list.")
+    clean=[]
+    for row in data:
+        if not isinstance(row,dict) or set(row)!={"client","label","address"}:raise ValueError("Invalid target record.")
+        clean.append(remote_play_values(**row))
+    return clean
+
+
+def remote_play_save(install,client,label,address):
+    from elysium_update import regular,atomic
+    item=remote_play_values(client,label,address)
+    data=remote_play_targets(install)
+    data=[row for row in data if (row["client"],row["label"])!=(client,item["label"])]
+    if len(data)>=8:raise ValueError("At most eight devices can be saved. Remove one first.")
+    data.append(item)
+    path=remote_play_file(install,True)
+    if path.exists() or path.is_symlink():regular(path)
+    atomic(path,json.dumps(data,ensure_ascii=True).encode())
+    if os.name!="nt":path.chmod(0o600)
+    return "Device saved. No connection, scan, wake or pairing attempted."
+
+
+def remote_play_remove(install,index):
+    from elysium_update import regular,atomic
+    data=remote_play_targets(install)
+    if type(index) is not int or not 0<=index<len(data):raise ValueError("Unknown saved target.")
+    del data[index]
+    path=regular(remote_play_file(install))
+    atomic(path,json.dumps(data,ensure_ascii=True).encode())
+    return "Device removed. No client settings were changed."
+
+
+def remote_play_ready(install):
+    from play_setup import CLIENTS,windows_exe
+    readiness={"xbox":"Browser shortcut · account and console status unknown"}
+    for key in ("steam","moon","ps5"):
+        state="Client not detected"
+        try:
+            label,flatpak,winget,names,folders=CLIENTS[key]
+            if os.name=="nt":
+                if windows_exe(winget,names,folders):state="Client executable detected · pairing and shortcut association not verified"
+            elif sys.platform.startswith("linux"):
+                if shutil.which(REMOTE_PLAY_LINUX[key]):state="Client command detected · pairing and shortcut association not verified"
+                elif shutil.which("flatpak"):
+                    if _htpc_command([shutil.which("flatpak"),"info","--show-ref",f"app/{flatpak}//stable"],3):state="Flatpak client detected · pairing and shortcut association not verified"
+            else:state="Client detection unavailable"
+        except (OSError,ValueError,subprocess.SubprocessError):state="Client not detected or local detection unavailable"
+        readiness[key]=state
+    return readiness
+
+
+def _remote_play_tailscale_status(addresses):
+    """Read daemon status once and return *only* exact configured IP matches."""
+    tool=shutil.which("tailscale.exe" if os.name=="nt" else "tailscale")
+    if not tool or not addresses:return {}
+    try:
+        raw=_htpc_command([tool,"status","--json"],3)
+        if len(raw)>4*1024*1024:return {}
+        data=json.loads(raw)
+        if data.get("BackendState")!="Running":return {}
+        peers=data.get("Peer")
+        if not isinstance(peers,dict):return {}
+        # No names, other peers, routes, identities or debug fields are returned.
+        result={}
+        for peer in peers.values():
+            if not isinstance(peer,dict) or not isinstance(peer.get("TailscaleIPs"),list):continue
+            online=peer.get("Online")
+            if type(online) is not bool:continue
+            for ip in peer["TailscaleIPs"]:
+                if isinstance(ip,str) and ip in addresses:
+                    result[ip]="Tailscale reports online (control-plane status only)" if online else "Tailscale does not report this peer online; reachability unverified"
+        return result
+    except (OSError,ValueError,TypeError,AttributeError,subprocess.SubprocessError):return {}
+
+
+def _remote_play_ping_allowed(ip,interfaces):
+    import ipaddress
+    addr=ipaddress.IPv4Address(ip)
+    # Do not issue ICMP to subnet broadcasts, even if a numeric address was
+    # entered in the saved device reminder. Avoid ambiguous remote routes.
+    if addr.packed[-1] in (0,255):return False
+    tail=ipaddress.IPv4Network("100.64.0.0/10")
+    eligible=False
+    for source,prefix in interfaces:
+        try:iface=ipaddress.IPv4Interface(f"{source}/{int(prefix)}")
+        except (ValueError,TypeError):continue
+        if addr in iface.network and iface.network.prefixlen<=30:
+            if addr in (iface.network.network_address,iface.network.broadcast_address):return False
+            if addr not in tail:eligible=True
+    # A 100.64/10 address alone is not proof of a Tailscale peer. Prefer the
+    # exact daemon match above, and never probe unmatched CGNAT addresses.
+    return eligible
+
+
+def _remote_play_ping(ip):
+    tool=shutil.which("ping.exe" if os.name=="nt" else "ping")
+    if not tool:return "ICMP tool unavailable; reachability unverified"
+    windows=os.name=="nt"
+    args=[tool,"-4","-n","1","-w","1000",ip] if windows else [tool,"-n","-c","1","-W","1","-w","2",ip]
+    kwargs={"creationflags":subprocess.CREATE_NO_WINDOW} if windows else {}
+    try:
+        r=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL,text=True,errors="replace",timeout=2.5,check=False,**kwargs)
+        # Windows ping may return success for a destination-unreachable ICMP
+        # from another router. Require a reply line for the target and TTL.
+        reply=r.returncode==0 and (not windows or any(re.search(r"(?<![0-9.])"+re.escape(ip)+r"(?![0-9.])",line) and re.search(r"\bTTL\s*[=:]",line,re.I) for line in r.stdout.splitlines()))
+        if reply:return "ICMP response received (host reachable at check time)"
+    except (OSError,subprocess.SubprocessError):pass
+    return "No ICMP response verified; device may be asleep, filtered or unreachable"
+
+
+def remote_play_check(install):
+    """Explicit one-shot check of saved numeric IPs only. No polling or ports."""
+    targets=remote_play_targets(install)
+    addresses={row["address"] for row in targets if row["address"]}
+    if not addresses:return {}
+    result=_remote_play_tailscale_status(addresses)
+    unmatched=addresses-set(result)
+    if not unmatched:return result
+    try:interfaces=wol_interfaces()
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):interfaces=[]
+    # Bound concurrency and count (max 8 saved targets, one ping per unique IP).
+    eligible=[]
+    for addr in sorted(unmatched):
+        if _remote_play_ping_allowed(addr,interfaces):eligible.append(addr)
+        else:result[addr]="No verified local LAN route or matching Tailscale peer; not probed"
+    if eligible:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(4,len(eligible))) as pool:
+            result.update(zip(eligible,pool.map(_remote_play_ping,eligible)))
+    return result
+
+
+def remote_play_page(install,nonce,status=None):
+    ready=remote_play_ready(install);targets=remote_play_targets(install)
+    status=status or {}
+    out='<p>Open the client you already use. These are local installation hints, not console reachability, pairing, account, latency or streaming status. Saved addresses are reminders. Connection checks happen only when explicitly requested.</p><div class="htpcCards">'
+    for client,(label,uri,helptext) in REMOTE_PLAY_CLIENTS.items():
+        out+='<section><h2>'+html.escape(label)+'</h2><p>'+html.escape(ready[client])+'</p><p>'+html.escape(helptext)+'</p><p><a href="'+uri+'" target="_blank" rel="noreferrer noopener">Open client</a></p></section>'
+    out+='</div><h2>Your remote-play devices</h2>'
+    if any(row["address"] for row in targets):
+        out+=(f'<form method="post" action="/remote-play-check"><input type="hidden" name="token" value="{nonce}">'
+              '<button type="submit">Check configured targets</button></form>'
+              '<p>Uses available local Tailscale status for exact listed peers, otherwise one bounded ICMP request per distinct configured on-LAN IP. No continuous polling. No response is not proof that a device is offline; reachability does not prove pairing or streaming readiness.</p>')
+    for i,row in enumerate(targets):
+        label,uri,_=REMOTE_PLAY_CLIENTS[row["client"]]
+        out+=('<section><h3>'+html.escape(row["label"])+'</h3><p>'+html.escape(label)+' · '+html.escape(row["address"] or "Address not saved")+
+              ' · '+html.escape(status.get(row['address'],'Reachability not checked'))+'</p><form method="post" action="/remote-play-remove"><input type="hidden" name="token" value="'+nonce+
+              '"><input type="hidden" name="index" value="'+str(i)+'"><button type="submit">Remove saved device</button></form></section>')
+    if not targets:out+='<p>No devices saved. You can use any client without saving one here.</p>'
+    if len(targets)<8:
+        options="".join(f'<option value="{k}">{html.escape(v[0])}</option>' for k,v in REMOTE_PLAY_CLIENTS.items())
+        out+=(f'<form method="post" action="/remote-play-save"><input type="hidden" name="token" value="{nonce}">'
+              f'<label>Client<select name="client">{options}</select></label>'
+              '<label>Device name<input name="label" maxlength="70" required placeholder="Gaming PC"></label>'
+              '<label>Optional private IPv4 reminder<input name="address" maxlength="15" placeholder="192.168.1.5"></label>'
+              '<button type="submit">Save device (no connection)</button></form>')
+    return out+'<p><a href="/wol">Wake gaming PC (separate manual action)</a> · <a href="/play">Set up Play clients</a> · <a href="/remote-play">Refresh local client checks</a></p><p>Device reminders are saved only on this account for this edition and installation path, retained across reinstall. Remove them individually here. No usernames, passwords or pairing secrets are requested.</p>'
+
+
+def dashboard_look(raw):
+    """Validated visual tokens from the launcher; no image URL/path or HTML."""
+    if not isinstance(raw,str) or len(raw)>160:return None
+    match=re.fullmatch(r"([0-9a-fA-F]{6})-([0-9a-fA-F]{6})-([0-9a-fA-F]{6})-([0-9a-fA-F]{6})-([0-9a-fA-F]{6});([a-z0-9-]{1,40});(tablet|xmb|dashboard|dock)",raw)
+    if not match:return None
+    return tuple(v.lower() for v in match.groups())
+
+
+def dashboard_look_css(look):
+    if not look:return ""
+    base,left,right,ice,glow,texture,layout=look
+    css=(f":root{{--look-base:#{base};--look-left:#{left};--look-right:#{right};--look-ice:#{ice};--look-glow:#{glow};--accent:color-mix(in srgb,#{ice} 72%,#d6f3ff)}}"
+         "body{background:radial-gradient(ellipse at 20% 0%,color-mix(in srgb,var(--look-left) 56%,#080d16),transparent 64%),radial-gradient(ellipse at 94% 20%,color-mix(in srgb,var(--look-right) 38%,#070b12),transparent 56%),color-mix(in srgb,var(--look-base) 42%,#070b12);color:#eff8ff}"
+         "main{border-color:color-mix(in srgb,var(--accent) 56%,transparent);background:linear-gradient(150deg,#ffffff20,transparent 56%),color-mix(in srgb,var(--look-base) 25%,#101a2b99);box-shadow:inset 0 1px #ffffff50,0 16px 40px #0007}"
+         "button{background:linear-gradient(#ffffff2a,transparent 45%,#0004 48%,transparent),color-mix(in srgb,var(--look-left) 32%,#111b2c);border-color:color-mix(in srgb,var(--accent) 75%,transparent)}"
+         ".htpcCards section{background:linear-gradient(145deg,#ffffff16,transparent),color-mix(in srgb,var(--look-right) 26%,#101927);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}"
+         "input:not([type=checkbox]),select{background:color-mix(in srgb,var(--look-left) 15%,#101b2b);border-color:color-mix(in srgb,var(--accent) 44%,transparent)}")
+    if texture=="minimal":css+="main,button,.htpcCards section{background:#182231;box-shadow:none;border-radius:6px}"
+    elif texture=="industrial":css+="main,button,.htpcCards section{border-radius:3px;background:repeating-linear-gradient(0deg,#ffffff08 0 1px,transparent 1px 5px),linear-gradient(#29333c,#151d27);box-shadow:inset 0 1px #ffffff60,inset 0 -2px #0009}"
+    elif texture.startswith("handheld-"):
+        css+="main,button,.htpcCards section{border:3px double var(--accent);border-radius:0;box-shadow:inset 0 0 0 3px #0005;background:linear-gradient(#273748,#101a29)}h1,h2,h3{font-family:ui-monospace,monospace}"
+    elif texture.startswith(("player-","desktop-","console-","game-")) or texture in ("cassette","silverline","bento","luna","oxygen","ambiance"):
+        css+="main,button,.htpcCards section{border-radius:5px;box-shadow:inset 0 2px #ffffff50,inset 0 -3px #0008;background:linear-gradient(180deg,#ffffff28,transparent 48%,#0004 49%,#0002),color-mix(in srgb,var(--look-left) 22%,#172134)}"
+        if texture.startswith("game-"):css+="h1,h2,h3{font-family:ui-monospace,Consolas,monospace;letter-spacing:.055em}"
+    elif texture=="aqua":css+="button{border-radius:20px;background:linear-gradient(#d9f9ff70,#3686aa36 47%,#0a263c91 50%,#79b4d450)}"
+    # Retain the chosen layout's density without compromising the native form
+    # structure or narrow-screen navigation.
+    if layout=="dashboard":css+="body{max-width:64rem}"
+    elif layout=="xmb":css+="body{max-width:39rem}.htpcCards{grid-template-columns:1fr}"
+    elif layout=="dock":css+="body{max-width:52rem}"
+    css+="@media(max-width:600px){body{margin:4vh auto}}"
+    return css
+
+
+if __name__=="__main__":
+    main()

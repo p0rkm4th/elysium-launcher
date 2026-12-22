@@ -33,7 +33,7 @@ FILES = {
     "private": SHARED,
     "public": SHARED | frozenset(("Elysium.html", "glass26.css", "launcher.css", "launcher.js",
         "party27.js", "play-search-ui.js", "profiles.js",
-        "Results/results.js", "Results/start.css")),
+        "Results/results.js", "Results/start.css", "Results/manifest.json")),
 }
 ASSETS = {k: "elysium-" + ("private-compatible" if k == "private" else k) + "-update.zip" for k in FILES}
 # Native updates use separate assets so v34 can continue consuming its browser-only ZIP.
@@ -77,6 +77,25 @@ def latest(channel):
     if asset.get("browser_download_url") != url or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest) or type(size) is not int or not 0 < size <= LIMIT:
         raise ValueError("The release asset is missing trusted download metadata.")
     return int(tag[1:]), (url, digest[7:], size)
+
+
+TEST_BRANCH="v40-testing"
+
+def latest_test(channel):
+    """Read a numbered test manifest and assets from one immutable Git commit."""
+    commit=json.loads(fetch("https://api.github.com/repos/"+REPO+"/commits/"+TEST_BRANCH,1024*1024))
+    sha=commit.get("sha","")
+    if not re.fullmatch(r"[a-f0-9]{40}",sha):raise ValueError("Invalid testing branch commit.")
+    base="https://raw.githubusercontent.com/"+REPO+"/"+sha+"/test-updates/"
+    manifest=json.loads(fetch(base+"manifest.json",64*1024))
+    revision=manifest.get("revision")
+    if manifest.get("version")!=40 or type(revision) is not int or not 1<=revision<=999999:
+        raise ValueError("Invalid v40 test manifest.")
+    name=FULL_ASSETS[channel];entry=manifest.get("files",{}).get(name,{})
+    digest,size=entry.get("sha256"),entry.get("size")
+    if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest) or type(size) is not int or not 0<size<=LIMIT:
+        raise ValueError("No verified compatible test package.")
+    return revision,(base+name,digest,size)
 
 
 def payload(data, channel, version):
@@ -188,6 +207,14 @@ class Install:
         default = int(regular(baseline).read_text()) if baseline.is_file() else BASE_VERSION
         return max(default,int(regular(p).read_text())) if p.exists() else default
 
+    @property
+    def test_revision(self):
+        path=self.state/"test-revision"
+        if not path.exists() and not path.is_symlink():return None
+        text=regular(path).read_text().strip()
+        if not re.fullmatch(r"[1-9][0-9]{0,5}",text):raise ValueError("Invalid test revision.")
+        return int(text)
+
     def restore(self, folder):
         self.directory(folder)
         record = json.loads(regular(folder / "backup.json").read_text())
@@ -196,6 +223,10 @@ class Install:
         for i, name in enumerate(record["files"]):
             self.replace(name,regular(folder / str(i)).read_bytes())
         atomic(self.state / "version", str(record["version"]).encode())
+        if "test_revision" in record:
+            marker=self.state/"test-revision"
+            if record["test_revision"] is None:marker.unlink(missing_ok=True)
+            else:atomic(marker,str(record["test_revision"]).encode())
 
     def replace(self,name,data):
         path=self.dest(name)
@@ -210,9 +241,12 @@ class Install:
             self.restore(folder)
             shutil.rmtree(folder)
 
-    def apply(self, data, version):
-        if version <= self.version:
-            raise ValueError("Elysium is already on that version or newer.")
+    def apply(self, data, version, test_revision=None):
+        if test_revision is None:
+            if self.test_revision is not None:raise ValueError("This is a testing-channel installation.")
+            if version <= self.version:raise ValueError("Elysium is already on that version or newer.")
+        elif version!=40 or self.version!=40 or self.test_revision is None or test_revision<=self.test_revision:
+            raise ValueError("This v40 test build is not newer or the installation has not opted in.")
         files = payload(data, self.channel, version)
         originals = {n: self.dest(n).read_bytes() for n in files}
         with tempfile.TemporaryDirectory(dir=self.state) as tmp:
@@ -221,13 +255,14 @@ class Install:
             for i, original in enumerate(originals.values()):
                 atomic(staging / str(i), original)
             atomic(staging / "backup.json", json.dumps({"version": self.version, "channel": self.channel,
-                      "files": list(files)}).encode())
+                      "files": list(files), "test_revision":self.test_revision}).encode())
             pending = self.state / "pending"
             os.rename(staging, pending)
             try:
                 for name, content in files.items():
                     self.replace(name,content)
                 atomic(self.state / "version", str(version).encode())
+                if test_revision is not None:atomic(self.state/"test-revision",str(test_revision).encode())
                 last = self.state / "last"
                 if last.exists():
                     shutil.rmtree(self.directory(last))
@@ -245,6 +280,292 @@ class Install:
         return True
 
 
+# Device-local game library; no directory walk, account access or external request.
+GAME_LIMIT = 200
+GAME_SCAN_LIMIT = 1600
+
+
+def library_local(path):
+    """Reject remote drives, junctions and network mounts before opening game files."""
+    path = Path(path)
+    if not path.is_absolute() or '..' in path.parts:
+        return False
+    try:
+        if os.name == "nt":
+            import ctypes
+            if not re.fullmatch(r"[a-zA-Z]:\\", path.anchor):
+                return False
+            if ctypes.windll.kernel32.GetDriveTypeW(path.anchor) not in (2, 3):
+                return False
+        elif os.name == "posix":
+            # The most specific mount decides: CIFS, NFS, sshfs, autofs etc. are not local.
+            known = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "ntfs", "ntfs3", "exfat",
+                     "vfat", "fat", "msdos", "fuseblk", "overlay", "tmpfs", "zfs", "bcachefs"}
+            best = (-1, "")
+            with open("/proc/self/mountinfo", encoding="utf-8") as f:
+                for line in f:
+                    before, sep, after = line.partition(" - ")
+                    fields = before.split()
+                    if not sep or len(fields) < 5:
+                        continue
+                    m = Path(re.sub(r"\\([0-7]{3})", lambda x: chr(int(x[1], 8)), fields[4]))
+                    if (m == path or m in path.parents) and len(m.parts) >= best[0]:
+                        best = (len(m.parts), after.split()[0])
+            if best[1] not in known:
+                return False
+        else:
+            return False
+        # Never resolve arbitrary symbolic links into another tree/remote filesystem.
+        for p in reversed((path, *path.parents)):
+            s = p.lstat()
+            if stat.S_ISLNK(s.st_mode) or getattr(s, "st_file_attributes", 0) & 0x400:
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def library_steam_roots():
+    home = Path.home()
+    if os.name == "nt":
+        roots = [Path(os.environ[k]) / "Steam" for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA") if os.environ.get(k)]
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+                value = winreg.QueryValueEx(key, "SteamPath")[0]
+                if isinstance(value, str):
+                    roots.insert(0, Path(value))
+        except (OSError, ValueError):
+            pass
+        return roots
+    return [home / ".local/share/Steam", home / ".steam/debian-installation",
+            home / ".var/app/com.valvesoftware.Steam/data/Steam"]
+
+
+def library_vdf(path, maximum=2*1024*1024):
+    """Bounded Valve KeyValues subset, supporting nested objects and escaped path values."""
+    if not library_local(path) or not path.is_file():
+        return {}
+    try:
+        with path.open("rb") as f:
+            raw = f.read(maximum + 1)
+        if len(raw) > maximum:
+            return {}
+        data = raw.decode("utf-8-sig")
+        pattern = re.compile(r'\s+|//[^\n]*|"(?:\\.|[^"\\])*"|[{}]')
+        def tokens():
+            i = 0
+            while i < len(data):
+                match = pattern.match(data, i)
+                if not match:
+                    raise ValueError("Malformed Steam metadata")
+                v = match[0]
+                i = match.end()
+                if not v.isspace() and not v.startswith("//"):
+                    yield v
+        stream = iter(tokens())
+        def quoted(v):
+            if not v.startswith('"'):
+                raise ValueError("Expected string")
+            return re.sub(r'\\(["\\])', r'\1', v[1:-1])
+        def obj(depth, nested):
+            if depth > 12:
+                raise ValueError("Steam metadata too deeply nested")
+            out = {}
+            for v in stream:
+                if v == "}" and nested:
+                    return out
+                key = quoted(v).lower()
+                item = next(stream)
+                if key in out:
+                    raise ValueError("Duplicate Steam key")
+                out[key] = obj(depth+1, True) if item == "{" else quoted(item)
+            if nested:
+                raise ValueError("Incomplete Steam metadata")
+            return out
+        return obj(0, False)
+    except (OSError, UnicodeError, ValueError, StopIteration):
+        return {}
+
+
+def library_steam(roots=None):
+    """Return only installed Steam app records with an existing ordinary game directory."""
+    roots = library_steam_roots() if roots is None else roots
+    stores = []
+    for root in roots[:8]:
+        apps = Path(root) / "steamapps"
+        if library_local(apps) and apps.is_dir():
+            stores.append(apps)
+            folders = library_vdf(apps / "libraryfolders.vdf").get("libraryfolders", {})
+            if isinstance(folders, dict):
+                for key, value in list(folders.items())[:32]:
+                    if not key.isdecimal():
+                        continue
+                    value = value.get("path") if isinstance(value, dict) else value
+                    if isinstance(value, str) and len(value) <= 1024:
+                        other = Path(value) / "steamapps"
+                        if library_local(other) and other.is_dir():
+                            stores.append(other)
+    unique = {}
+    scanned = 0
+    for apps in list(dict.fromkeys(stores))[:32]:
+        try:
+            with os.scandir(apps) as entries:
+                for entry in entries:
+                    scanned += 1
+                    if scanned > GAME_SCAN_LIMIT or len(unique) >= GAME_LIMIT:
+                        return sorted(unique.values(), key=lambda g:g[1].casefold())
+                    match = re.fullmatch(r"appmanifest_([1-9][0-9]{0,9})\.acf", entry.name)
+                    if not match or not entry.is_file(follow_symlinks=False):
+                        continue
+                    aid = match[1]
+                    app = library_vdf(Path(entry.path), 128*1024).get("appstate", {})
+                    if not isinstance(app, dict) or app.get("appid") != aid:
+                        continue
+                    try:
+                        # StateFlags FullyInstalled bit; skip tools? Steam does not reliably record app type in ACF.
+                        if not int(app.get("stateflags", "0")) & 4:
+                            continue
+                    except (ValueError, TypeError):
+                        continue
+                    name, folder = app.get("name"), app.get("installdir")
+                    if not isinstance(name, str) or not name.strip() or len(name)>240 or not isinstance(folder,str):
+                        continue
+                    if folder in ("", ".", "..") or re.search(r'[\\/\x00-\x1f:]', folder):
+                        continue
+                    location = apps / "common" / folder
+                    if not library_local(location) or not location.is_dir():
+                        continue
+                    unique[aid] = ("steam", name.strip(), aid)
+        except OSError:
+            continue
+    return sorted(unique.values(), key=lambda g:g[1].casefold())
+
+
+def library_launch(game, install):
+    kind, _, identifier = game
+    opts = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if kind == "steam":
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", identifier) or not any(g[2] == identifier for g in library_steam()):
+            raise ValueError("Steam title is no longer verified installed; refresh the library.")
+        uri = "steam://rungameid/" + identifier
+        if os.name == "nt":
+            os.startfile(uri)
+        else:
+            browser = shutil.which("xdg-open")
+            if not browser:
+                raise ValueError("Steam's desktop protocol handler is unavailable.")
+            subprocess.Popen([browser, uri], **opts)
+    elif kind == "flashpoint":
+        import play_setup
+        linked = play_setup.flashpoint_ready(install)
+        if not linked:
+            raise ValueError("Flashpoint is no longer linked.")
+        folder, exe = linked
+        subprocess.Popen([str(exe)], cwd=exe.parent if os.name=="nt" else folder, **opts)
+    else:
+        raise ValueError("Unknown library item")
+
+_LIBRARY_ROM_CORES = {".nes":"fceumm", ".gb":"gambatte", ".gbc":"gambatte",
+                      ".gba":"mgba", ".sfc":"snes9x", ".smc":"snes9x",
+                      ".md":"genesis_plus_gx", ".gen":"genesis_plus_gx"}
+
+
+def library_retroarch():
+    """The fixed core locations for supported RetroArch installations; no arbitrary commands."""
+    if os.name == "nt":
+        import play_setup
+        exe = play_setup.windows_exe("Libretro.RetroArch", ("retroarch.exe",), ("RetroArch",))
+        if exe and library_local(exe):
+            return ([str(exe)], [exe.parent / "cores"])
+    else:
+        exe = shutil.which("retroarch")
+        if exe:
+            return ([exe], [Path.home()/".config/retroarch/cores", Path("/usr/lib/libretro"),
+                           Path("/usr/lib/x86_64-linux-gnu/libretro"), Path("/usr/lib64/libretro")])
+        flatpak = shutil.which("flatpak")
+        folder = Path.home()/".var/app/org.libretro.RetroArch/config/retroarch/cores"
+        if flatpak and library_local(folder) and folder.is_dir():
+            return ([flatpak,"run","org.libretro.RetroArch"], [folder])
+    return ([], [])
+
+
+def library_roms(raw, retro=None):
+    if not raw:
+        return []
+    if len(raw)>1024 or any(c in raw for c in "\r\n\x00"):
+        raise ValueError("Choose one ordinary local folder.")
+    folder = Path(raw).expanduser()
+    if not library_local(folder) or not folder.is_dir():
+        raise ValueError("Choose an existing local folder, not a network share or symbolic link.")
+    prefix, cores = library_retroarch() if retro is None else retro
+    ext = ".dll" if os.name=="nt" else ".so"
+    available = {}
+    for core in set(_LIBRARY_ROM_CORES.values()):
+        for root in cores:
+            candidate = root / (core + "_libretro" + ext)
+            if library_local(candidate) and candidate.is_file():
+                available[core] = candidate
+                break
+    records = []
+    with os.scandir(folder) as files:
+        for i, f in enumerate(files):
+            if i >= GAME_SCAN_LIMIT or len(records) >= GAME_LIMIT:
+                break
+            p = Path(f.path)
+            if p.suffix.lower() not in _LIBRARY_ROM_CORES or not f.is_file(follow_symlinks=False):
+                continue
+            if not library_local(p) or not p.stem or len(p.stem)>240:
+                continue
+            core = available.get(_LIBRARY_ROM_CORES[p.suffix.lower()])
+            records.append(("rom", p.stem, str(p), bool(prefix and core)))
+    return sorted(records, key=lambda g:g[1].casefold())
+
+
+def library_rom_launch(game):
+    _, _, raw, _ = game
+    path = Path(raw)
+    if not library_local(path) or not path.is_file() or path.suffix.lower() not in _LIBRARY_ROM_CORES:
+        raise ValueError("That ROM is no longer present locally.")
+    prefix, cores = library_retroarch()
+    ext = ".dll" if os.name=="nt" else ".so"
+    for root in cores:
+        core = root / (_LIBRARY_ROM_CORES[path.suffix.lower()] + "_libretro" + ext)
+        if prefix and library_local(core) and core.is_file():
+            subprocess.Popen([*prefix,"-L",str(core),str(path)],stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            return
+    raise ValueError("Install the matching RetroArch core before launching this title.")
+
+
+def library_page(nonce, items, ran, folder):
+    esc = html.escape
+    content = ('<p>Discover installed Steam titles stored on this device. To include ROMs you own, '
+               'optionally enter one local folder. Only that folder (not subfolders) is inspected. '
+               'No account, network scan, downloads or background discovery.</p>'
+               '<form method="post" action="/library-scan">'
+               f'<input type="hidden" name="token" value="{nonce}">'
+               f'<label for="romFolder">Optional ROM folder</label><input id="romFolder" name="folder" maxlength="1024" value="{esc(folder,quote=True)}" placeholder="Absolute local folder">'
+               '<button type="submit">Find local games</button></form>')
+    if not ran:
+        return content
+    content += f'<p>{len(items)} items found. Steam may include locally installed utilities. Flashpoint opens its own launcher; its entire downloadable catalogue is not counted as installed.</p>'
+    for key, game in items.items():
+        kind, name, *_ = game
+        caption = "Launch with Steam" if kind=="steam" else "Open Flashpoint launcher" if kind=="flashpoint" else "Launch in RetroArch"
+        can_launch = kind!="rom" or game[3]
+        content += f'<section style="border-top:1px solid #aadefa33;padding:.45em 0"><strong>{esc(name)}</strong>'
+        if can_launch:
+            content += (f'<form method="post" action="/library-launch"><input type="hidden" name="token" value="{nonce}">'
+                        f'<input type="hidden" name="item" value="{esc(key,quote=True)}"><button type="submit">{caption}</button></form>')
+        else:
+            content += '<p>ROM present; matching RetroArch core not found. Install the core in RetroArch, then scan again.</p>'
+        content += '</section>'
+    if not items:
+        content += '<p>No supported installed titles found. Steam must have a local library, or choose a local ROM folder. <a href="/play">Play Setup</a></p>'
+    return content
+
+
 def serve(root, channel):
     port = PORTS[channel]
     origin = f"http://127.0.0.1:{port}"
@@ -255,15 +576,20 @@ def serve(root, channel):
     play_lines = []
     restart = False
     extension_help = False
+    remote_session = None
     found = []
     discovery_notes = []
     discovery_ran = False
+    library_items, library_ran, library_folder = {}, False, ""
+    import desktop_tools
+    sleep_timer = desktop_tools.CouchSleep()
+    chosen_dashboard_look=None
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
-        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False, themes=False, flashpoint=False, extensions=False):
+        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False, themes=False, flashpoint=False, extensions=False, uninstall=False, remote=False, telemetry=False, repair=False, couch=False, wol=False, appliance=False, library=False, htpc=False, remote_play=False, target_status=None):
             form = lambda cmd, label: (f'<form method="post" action="/{cmd}"><input type="hidden" name="token" value="{nonce}">'
                                        f'<button type="submit">{label}</button></form>')
             main = form(*action) if action else form("check", "Check GitHub for updates")
@@ -305,7 +631,7 @@ def serve(root, channel):
                 if (install.root / ".elysium-welcome.pending").is_file():
                     main=desktop_tools.welcome_form(nonce,values,found,discovery_notes,discovery_ran)
                 else:
-                    main='<p>Your first-run setup is complete. Return to the Elysium tab to start using it.</p>'
+                    main='<p>Your first-run setup is complete. Return to the Elysium tab to start using it. Connect a controller by USB or Bluetooth; open Settings → Controller setup for a test or custom mapping.</p>'
                     main+=form("welcome-open","Open Elysium")
                     if extension_help:
                         folder=html.escape(str(install.app/"Results"))
@@ -332,13 +658,50 @@ def serve(root, channel):
                             '<p>Download the personal collection first. Elysium reads only its theme and WebP files, not any scripts. Existing artwork and settings are retained.</p>')
                 else:
                     main='<p>Public franchise-inspired palettes are built in. Artwork is optional; <a href="https://github.com/p0rkm4th/elysium-launcher/blob/main/THEME-SOURCES.md" target="_blank" rel="noreferrer">browse artwork sources</a> and use Wallpaper source to import a local image.</p>'
+            if telemetry:
+                import desktop_tools
+                undo=""
+                if channel!="private":
+                    main='<p>This is available in the personal edition only.</p>'
+                else:
+                    try:
+                        check=desktop_tools.upgrade_private_telemetry(install.app,False)
+                        main='<p>'+html.escape(check)+'</p>'
+                        if check.startswith("Compatible"):
+                            main+=form("telemetry-apply","Enhance existing personal collector")
+                        main+='<p>Reuses the existing fleet response and only reports fields that the fleet supplies. No new network probes, agent actions, or restarts. After enhancement, restart your existing local collector normally.</p>'
+                    except (OSError,ValueError,TypeError,KeyError,SyntaxError) as err:
+                        main='<p>Collector unchanged: '+html.escape(str(err))+'</p>'
+            if remote:
+                import desktop_tools
+                undo=""
+                if remote_session is not None and remote_session.running:
+                    main=('<p>Scan with a phone on the same trusted home Wi-Fi. Keep Elysium focused on the TV. '
+                          'The pairing link expires in ten minutes and permits navigation only, not system commands.</p>'+
+                          desktop_tools.pairing_qr_svg(remote_session.url)+
+                          f'<p><code>{html.escape(remote_session.url)}</code></p>'+form("remote-stop","Stop phone remote"))
+                else:
+                    main=(f'<form method="post" action="/remote-start"><input type="hidden" name="token" value="{nonce}">'
+                          '<p>Start an optional ten-minute LAN-only remote. This does not open a firewall, use the internet, or expose your browser or homelab.</p>'
+                          '<label>Local IPv4 address (leave blank for automatic)<input name="lan" maxlength="15" placeholder="192.168.x.x"></label>'
+                          '<button type="submit">Start phone remote and display QR</button></form>')
+                main+=desktop_tools.companion_manage_queue(install.app,nonce)
+            if uninstall:
+                undo=""
+                main=(f'<form method="post" action="/uninstall-confirm"><input type="hidden" name="token" value="{nonce}">'
+                      '<p>In Settings, Export &amp; uninstall downloads your Elysium-only personalization JSON. Keep it in Downloads.</p>'
+                      '<label>Export filename<input name="filename" value="Elysium-Personalization.json" required></label>'
+                      '<p>Your local backup includes saved app shortcuts, themes, preferences and artwork. It may include private addresses and Wi-Fi details. It is not uploaded.</p>'
+                      '<p>The entire Elysium installation folder is removed. Brave, streaming logins, browser history, emulators, games and saves outside this folder remain installed. Shared game links are retained. For a completely fresh browser-extension test, remove Elysium Helper manually in Brave Extensions.</p>'
+                      '<label><input type="checkbox" name="confirm" value="yes" required> I have saved the export and want to remove this Elysium installation.</label>'
+                      '<button type="submit">Back up &amp; remove Elysium</button></form>')
             if extensions:
                 undo=""
                 try:
                     folder,missing=extension_status(install)
                     main=(f'<p>Load the Elysium Helper folder: <code>{html.escape(str(folder))}</code></p>'
-                          '<p>In Brave, enable Developer mode, select <strong>Load unpacked</strong>, and choose that folder. '
-                          'Then enable <strong>Allow access to file URLs</strong> in the extension details. If it is already installed, use Reload instead.</p>')
+                          '<p><strong>Already installed?</strong> Open Brave Extensions, find Elysium Helper, and select its circular Reload button. Do not remove it: Reload retains local history and permissions.</p>'
+                          '<p><strong>First-time setup?</strong> Enable Developer mode, select Load unpacked, and choose the folder above. Then enable Allow access to file URLs in Details. Brave requires these approvals.</p>')
                     if missing:
                         main+='<p>Missing extension assets: '+html.escape(", ".join(missing))+'</p>'
                         if "start.css" in missing:
@@ -348,6 +711,48 @@ def serve(root, channel):
                     main+=form("extensions-open","Open Brave Extensions")
                 except (OSError,ValueError,TypeError,KeyError) as err:
                     main='<p>Extension check: '+html.escape(str(err))+'</p>'+form("extensions-open","Open Brave Extensions")
+            if appliance:
+                undo=""
+                main='<p>Optional TV appliance mode opens Elysium in a new fullscreen Brave window at login. It uses your existing browser profile and never locks you into kiosk mode. F11 leaves fullscreen.</p>'
+                if os.name=="nt":
+                    main+='<p>Enable creates per-user Startup and Desktop shortcuts, with Ctrl+Alt+Home assigned to the return shortcut. Existing unrelated shortcuts remain untouched. Windows can restrict bringing another window to the foreground; the fallback opens a new Elysium window.</p>'
+                else:
+                    command=Path.home()/".local/bin"/("elysium-return-private" if channel=="private" else "elysium-return")
+                    main+='<p>Enable installs a standard user login entry and a return command. To bind a global shortcut, open KDE System Settings → Shortcuts, or Cinnamon/GNOME Keyboard → Custom shortcuts, and choose Ctrl+Alt+Home with this command:</p><p><code>'+html.escape(str(command))+'</code></p><p>On X11, wmctrl can focus the existing Brave window. On Wayland or if that capability is unavailable, the command opens Elysium fullscreen again.</p>'
+                main+=form("appliance-enable","Enable auto-launch at login")+form("appliance-disable","Disable auto-launch and return shortcut")+form("appliance-launch","Open fullscreen now")
+            if wol:
+                import desktop_tools
+                undo=""
+                try:main=desktop_tools.wol_page(install,nonce)
+                except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+                    main='<p>Wake settings could not be read safely. No packet was sent.</p>'+form("wol-forget","Forget saved wake settings")
+            if couch:
+                undo=""
+                remaining=sleep_timer.remaining()
+                message=message or sleep_timer.status
+                main='<h2>System volume</h2>' + form("couch-down","Volume −") + form("couch-up","Volume +") + form("couch-mute","Toggle mute")
+                main+='<h2>Sleep timer</h2><p>Put this computer to sleep at the end of a selected interval. Sleep is skipped during Play Setup and cancelled if the local helper restarts. Nothing is shut down.</p>'
+                if remaining is not None:
+                    main+=f'<p>About {max(1,int((remaining+59)//60))} minute(s) remaining.</p>'+form("couch-cancel","Cancel sleep timer")
+                    main+='<p><a href="/couch">Refresh remaining time</a></p>'
+                else:
+                    main+=(f'<form method="post" action="/couch-sleep"><input type="hidden" name="token" value="{nonce}">'
+                           '<label>Sleep in <select name="minutes">'+''.join(f'<option value="{m}">{m} minutes</option>' for m in sleep_timer.OPTIONS)+'</select></label>'
+                           '<button type="submit">Start sleep timer</button></form>')
+                main+='<p>Close this tab to return to Elysium. When the timer expires, the computer enters its normal system sleep state, pausing the launcher and playback.</p>'
+                main+='<button type="button" id="couchReturn">Return to Elysium</button>'
+            if repair:
+                import desktop_tools
+                undo=""
+                main='<p>Local checks only. No browser data, settings, artwork, games or personal configuration is changed by diagnostics.</p>'
+                actions={"stylesheet":("repair-stylesheet","Restore missing stylesheet"),"release":("repair-release","Restore missing files from matching verified release")}
+                for item in desktop_tools.repair_report(install, list(play_lines), play_job is not None and play_job.is_alive()):
+                    main+='<section style="border-top:1px solid #aadefa55;padding:.6rem 0"><h2>'+html.escape(item["name"])+' · '+html.escape(item["status"].title())+'</h2><p>'+html.escape(item["detail"])+'</p>'
+                    for key in item["actions"]:
+                        if key in actions:main+=form(*actions[key])
+                    main+='</section>'
+                main+='<p><a href="/extensions">Open Helper setup and reload instructions</a> · <a href="/play">View or retry Play setup</a> · <a href="/">Check for Elysium updates</a> · <a href="https://github.com/p0rkm4th/elysium-launcher#installation" target="_blank" rel="noreferrer">Official Elysium installation instructions</a></p>'
+                main+='<p><a href="/repair">Run local checks again</a></p>'
             if flashpoint:
                 import play_setup
                 undo = ""
@@ -359,8 +764,23 @@ def serve(root, channel):
                     main=f'<p>Flashpoint is linked at <code>{html.escape(str(linked[0]))}</code>.</p>'+form("flashpoint-launch","Launch Flashpoint")
                 else:
                     main='<p>Find and link Flashpoint from the usual installation folders without downloading it again.</p>'+form("flashpoint-link","Find and link installed Flashpoint")+'<p><a href="/play">Install with Play Setup</a> if not already installed.</p>'
-            heading = "Browser extensions" if extensions else "Flashpoint Infinity" if flashpoint else "Franchise themes" if themes else "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
+            if library:
+                main=library_page(nonce,library_items,library_ran,library_folder)+'<p><a href="/remote-play">Remote-play dashboard</a></p><p><button id="couchReturn" type="button">Return to Elysium</button></p>'
+                undo=""
+            if htpc or remote_play:
+                import desktop_tools
+                undo=""
+                try:main=desktop_tools.htpc_page(install) if htpc else desktop_tools.remote_play_page(install,nonce,target_status)
+                except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as err:
+                    main='<p>Dashboard unavailable: '+html.escape(str(err))+'</p>'
+                main+='<p><button id="couchReturn" type="button">Return to Elysium</button></p>'
+            heading = "HTPC dashboard" if htpc else "Remote-play dashboard" if remote_play else "Elysium Game Library" if library else "Elysium TV appliance mode" if appliance else "Wake gaming PC" if wol else "Elysium Couch Controls" if couch else "Elysium Repair Center" if repair else "Haunt collector telemetry" if telemetry else "Phone remote" if remote else "Uninstall Elysium" if uninstall else "Browser extensions" if extensions else "Flashpoint Infinity" if flashpoint else "Franchise themes" if themes else "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
             label = "Private edition (shared components only)" if channel == "private" else "Public edition"
+            try:
+                display_version="v"+str(install.version)
+                if install.test_revision is not None:display_version+=" · Testing build "+str(install.test_revision)
+            except (ValueError,OSError):display_version="Version unavailable"
+            visual=desktop_tools.dashboard_look_css(chosen_dashboard_look) if htpc or remote_play else ""
             body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">{refresh}'
                     f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
                     'body{background:radial-gradient(ellipse at 72% -15%,#1e344e 0,transparent 56%),#080d16;'
@@ -375,16 +795,16 @@ def serve(root, channel):
                     'input:not([type=checkbox]),select{width:100%;max-width:100%;box-sizing:border-box;color:inherit;background:#13243b;'
                     'border:1px solid #94cde766;border-radius:8px;padding:.44em;font:inherit}'
                     '.shortcut{display:grid;grid-template-columns:1fr 1.3fr 1.8fr;gap:8px;border-top:1px solid #aadefa33}'
-                    '@media(max-width:600px){.shortcut{grid-template-columns:1fr}}code{overflow-wrap:anywhere}</style>'
-                    f'<main><h1>{heading}</h1><p>{label} · v{install.version}</p>'
+                    '@media(max-width:600px){.shortcut{grid-template-columns:1fr}}.htpcCards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}.htpcCards section{padding:12px;border:1px solid #aadefa55;border-radius:12px;background:linear-gradient(155deg,#b6e1ff13,transparent);min-width:0}.htpcCards h2{font-size:1.1em;margin:0}.htpcCards p{margin:.5rem 0}.htpcCards a{display:inline-block;padding:.45em 0}label{display:block;margin:.45em 0}code{overflow-wrap:anywhere}' + visual + '</style>'
+                    f'<main><h1>{heading}</h1><p>{label} · {display_version}</p>'
                     f'<p>Install: {html.escape(str(install.root))}</p>'
                     f'<p role="status">{html.escape(message)}</p>{main}{undo}'
-                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint or extensions) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>').encode()
+                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint or extensions or uninstall or remote or telemetry or repair or couch or wol or appliance or library or htpc or remote_play) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>' + (f'<script nonce="{nonce}">'+"""(()=>{const b=document.getElementById('couchReturn');b.onclick=()=>window.close();let t=0,last=-1;function tick(){clearTimeout(t);if(document.hidden||!document.hasFocus()){last=-1;return}let p;try{p=[...(navigator.getGamepads?.()||[])].find(p=>p?.connected&&p.mapping==='standard')}catch{}if(!p)return;const a=[12,13,14,15,0,1].findIndex(i=>p.buttons[i]?.pressed);if(a>=0&&a!==last){const nodes=[...document.querySelectorAll('button,select,a[href],input:not([type=hidden])')];const i=nodes.indexOf(document.activeElement);if(a<4){if(document.activeElement.matches('select')&&a<2){const s=document.activeElement;s.selectedIndex=Math.max(0,Math.min(s.options.length-1,s.selectedIndex+(a===0?-1:1)))}else nodes[(Math.max(0,i)+(a===0||a===2?-1:1)+nodes.length)%nodes.length]?.focus()}else if(a===4){document.activeElement.click()}else window.close()}last=a;t=setTimeout(tick,100)}for(const e of ['gamepadconnected','gamepaddisconnected','focus','blur'])addEventListener(e,tick);document.addEventListener('visibilitychange',tick);tick()})()"""+"</script>" if couch or library or htpc or remote_play else "")).encode()
             self.send_response(code)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                          ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
                          ("Referrer-Policy", "same-origin"), ("Content-Security-Policy",
-                          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")):
+                          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" + (f"; script-src 'nonce-{nonce}'" if couch or library or htpc or remote_play else ""))):
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
@@ -393,12 +813,17 @@ def serve(root, channel):
             return self.headers.get("Host") == f"127.0.0.1:{port}"
 
         def do_GET(self):
+            nonlocal chosen_dashboard_look
             u = urlsplit(self.path)
-            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes", "/flashpoint", "/extensions"):
+            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes", "/flashpoint", "/extensions", "/uninstall", "/remote", "/telemetry", "/repair", "/couch", "/wol", "/appliance", "/library", "/htpc", "/remote-play"):
                 self.send_error(404)
                 return
             accent = self.accent(u.query)
-            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper",themes=u.path=="/themes",flashpoint=u.path=="/flashpoint",extensions=u.path=="/extensions")
+            if u.path in ("/htpc","/remote-play"):
+                try:raw=parse_qs(u.query,max_num_fields=2).get("look",[""])[0]
+                except ValueError:raw=""
+                if raw:chosen_dashboard_look=desktop_tools.dashboard_look(raw)
+            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper",themes=u.path=="/themes",flashpoint=u.path=="/flashpoint",extensions=u.path=="/extensions",uninstall=u.path=="/uninstall",remote=u.path=="/remote",telemetry=u.path=="/telemetry",repair=u.path=="/repair",couch=u.path=="/couch",wol=u.path=="/wol",appliance=u.path=="/appliance",library=u.path=="/library",htpc=u.path=="/htpc",remote_play=u.path=="/remote-play")
 
         @staticmethod
         def accent(value):
@@ -409,13 +834,13 @@ def serve(root, channel):
             return a.lower() if re.fullmatch(r"[0-9a-fA-F]{6}",a) else "b0e7f0"
 
         def do_POST(self):
-            nonlocal chosen, play_job, restart, extension_help, found, discovery_notes, discovery_ran
+            nonlocal chosen, play_job, restart, extension_help, found, discovery_notes, discovery_ran, remote_session, library_items, library_ran, library_folder
             if not self.good_host() or self.headers.get("Origin") != origin:
                 self.send_error(403)
                 return
             try:
                 n = int(self.headers.get("Content-Length", "0"))
-                if not 0 < n < (12000 if self.path in ("/welcome-save","/welcome-discover") else 512):
+                if not 0 < n < (12000 if self.path in ("/welcome-save","/welcome-discover","/library-scan") else 512):
                     raise ValueError()
                 form = self.rfile.read(n).decode()
                 token = parse_qs(form, max_num_fields=44).get("token", [""])[0]
@@ -425,7 +850,142 @@ def serve(root, channel):
                 self.send_error(403)
                 return
             try:
-                if self.path in ("/extensions-open","/extension-repair"):
+                if self.path=="/setup-pause":
+                    if play_job is not None and play_job.is_alive():
+                        self.page("Finish Play Setup before repairing Elysium.")
+                    else:
+                        self.page("Setup helper paused.")
+                        restart=True
+                elif self.path=="/remote-play-check":
+                    import desktop_tools
+                    try:
+                        result=desktop_tools.remote_play_check(install)
+                        self.page("One-time target check completed; no pairing or streaming status was tested.",remote_play=True,target_status=result)
+                    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as err:
+                        self.page("Target check unavailable: "+str(err),remote_play=True)
+                elif self.path in ("/remote-play-save","/remote-play-remove"):
+                    import desktop_tools
+                    values=parse_qs(form,max_num_fields=44)
+                    try:
+                        if self.path=="/remote-play-save":
+                            msg=desktop_tools.remote_play_save(install,values.get("client",[""])[0],values.get("label",[""])[0],values.get("address",[""])[0])
+                        else:msg=desktop_tools.remote_play_remove(install,int(values.get("index",[""])[0]))
+                    except (OSError,ValueError,TypeError,KeyError) as err:msg="Remote-play settings unchanged: "+str(err)
+                    self.page(msg,remote_play=True)
+                elif self.path in ("/library-scan","/library-launch"):
+                    try:
+                        values=parse_qs(form,max_num_fields=44)
+                        if self.path=="/library-scan":
+                            import play_setup
+                            folder=values.get("folder",[""])[0].strip()
+                            steam_games,rom_games=library_steam(),library_roms(folder)
+                            found_games=steam_games[:GAME_LIMIT-len(rom_games[:GAME_LIMIT//2])]+rom_games
+                            if play_setup.flashpoint_ready(install):
+                                found_games.insert(0,("flashpoint","Flashpoint Infinity","launcher"))
+                            library_items={token_urlsafe(12):g for g in found_games[:GAME_LIMIT]}
+                            library_folder,library_ran=folder,True
+                            msg="Local discovery complete."
+                        else:
+                            selected=library_items.get(values.get("item",[""])[0])
+                            if selected is None:raise ValueError("The selected title is no longer in this scan. Refresh the library.")
+                            if selected[0]=="rom":library_rom_launch(selected)
+                            else:library_launch(selected,install)
+                            msg="Launch requested. The selected desktop client will open."
+                    except (ValueError,OSError,RuntimeError,subprocess.SubprocessError) as err:msg="Library action stopped: "+str(err)
+                    self.page(msg,library=True)
+                elif self.path in ("/appliance-enable","/appliance-disable","/appliance-launch"):
+                    import desktop_tools
+                    try:
+                        if self.path=="/appliance-launch":
+                            script=regular(install.root/"desktop_tools.py")
+                            flags={"creationflags":subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}
+                            subprocess.Popen([sys.executable,str(script),"--appliance"],cwd=install.root,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**flags)
+                            msg="Fullscreen launcher requested."
+                        else:msg=desktop_tools.appliance_configure(install.root,channel,self.path=="/appliance-enable")
+                    except (OSError,ValueError,subprocess.SubprocessError) as err:msg="TV mode unchanged: "+str(err)
+                    self.page(msg,appliance=True)
+                elif self.path in ("/wol-save","/wol-send","/wol-forget"):
+                    import desktop_tools
+                    try:
+                        if self.path=="/wol-save":
+                            values=parse_qs(form,max_num_fields=44)
+                            msg=desktop_tools.wol_save(install,values.get("mac",[""])[0],values.get("broadcast",[""])[0],values.get("client",["none"])[0],values.get("show")==["yes"])
+                        elif self.path=="/wol-send":msg=desktop_tools.wol_send(install)
+                        else:msg=desktop_tools.wol_forget(install)
+                    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as err:msg="Wake action stopped. "+str(err)
+                    self.page(msg,wol=True)
+                elif self.path in ("/couch-down","/couch-up","/couch-mute","/couch-sleep","/couch-cancel"):
+                    import desktop_tools
+                    try:
+                        if self.path=="/couch-sleep":
+                            if play_job is not None and play_job.is_alive():
+                                raise ValueError("Wait for Play Setup to finish before scheduling sleep.")
+                            sleep_timer.arm(int(parse_qs(form,max_num_fields=44).get("minutes",[""])[0]))
+                            msg=sleep_timer.status
+                        elif self.path=="/couch-cancel":
+                            sleep_timer.cancel();msg=sleep_timer.status
+                        else:
+                            msg=desktop_tools.couch_volume(self.path.removeprefix("/couch-") if hasattr(str,"removeprefix") else self.path[7:])
+                    except (OSError,ValueError,subprocess.SubprocessError) as err:
+                        msg="System control stopped: "+str(err)
+                    self.page(msg,couch=True)
+                elif self.path in ("/repair-stylesheet","/repair-release"):
+                    import desktop_tools
+                    try:
+                        if play_job is not None and play_job.is_alive():
+                            raise ValueError("Wait for Play Setup to finish.")
+                        if self.path=="/repair-stylesheet":
+                            _,missing=repair_extension_stylesheet(install)
+                            msg="Stylesheet checked; existing files were not overwritten. "+("Remaining manifest assets missing: "+", ".join(missing) if missing else "Manifest assets are present.")
+                        else:msg=desktop_tools.restore_missing_release_extension(install)
+                    except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, AttributeError) as err:
+                        msg="Repair stopped. "+str(err)
+                    self.page(msg,repair=True)
+                elif self.path=="/telemetry-apply":
+                    import desktop_tools
+                    if channel!="private":
+                        self.send_error(403);return
+                    try:msg=desktop_tools.upgrade_private_telemetry(install.app,True)
+                    except (OSError,ValueError,TypeError,KeyError,SyntaxError) as err:msg="Collector unchanged: "+str(err)
+                    self.page(msg,telemetry=True)
+                elif self.path in ("/remote-queue-remove","/remote-queue-clear"):
+                    import desktop_tools
+                    item=parse_qs(form,max_num_fields=44).get("item",[""])[0]
+                    if self.path=="/remote-queue-remove" and not re.fullmatch(r"[A-Za-z0-9_-]{8,32}",item):
+                        self.page("Invalid queue item.",remote=True)
+                    else:
+                        desktop_tools.companion_remove_queue(install.app,None if self.path=="/remote-queue-clear" else item,remote_session)
+                        self.page("Companion queue updated.",remote=True)
+                elif self.path in ("/remote-start","/remote-stop"):
+                    import desktop_tools
+                    try:
+                        if remote_session is not None:remote_session.stop();remote_session=None
+                        if self.path=="/remote-start":
+                            lan=parse_qs(form,max_num_fields=44).get("lan",[""])[0].strip()
+                            remote_session=desktop_tools.PhoneRemote(install.app,lan)
+                            self.page("Pairing is ready.",remote=True)
+                        else:self.page("Phone remote stopped.",remote=True)
+                    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as err:
+                        self.page("Remote setup stopped. "+str(err),remote=True)
+                elif self.path=="/uninstall-confirm":
+                    import desktop_tools
+                    values=parse_qs(form,max_num_fields=44)
+                    if values.get("confirm")!=["yes"]:
+                        self.page("Confirm you want to remove this installation.",uninstall=True)
+                    elif play_job is not None and play_job.is_alive():
+                        self.page("Wait for Play Setup to finish before uninstalling.",uninstall=True)
+                    else:
+                        try:
+                            if remote_session is not None:remote_session.stop();remote_session=None
+                            backup=desktop_tools.backup_personalization(install,values.get("filename",[""])[0])
+                            try:desktop_tools.appliance_configure(install.root,channel,False)
+                            except (OSError,ValueError,subprocess.SubprocessError):pass
+                            log=desktop_tools.schedule_uninstall(install,backup)
+                            self.page("Backup verified at "+str(backup)+". Removal is scheduled. Close Elysium and this tab. See "+str(log)+" for the result.",uninstall=True)
+                            restart=True
+                        except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as err:
+                            self.page("Uninstall stopped. "+str(err),uninstall=True)
+                elif self.path in ("/extensions-open","/extension-repair"):
                     import desktop_tools
                     try:
                         if self.path=="/extension-repair":
@@ -495,6 +1055,12 @@ def serve(root, channel):
                             except (OSError,ValueError,subprocess.SubprocessError) as err:
                                 poster_note=" Wallpaper Engine still not imported: "+str(err)
                         selected,extension_help=desktop_tools.seed_profile(install.root,install.app,values,found,wallpaper=poster)
+                        shortcut_note=""
+                        if values.get("shortcut")==["on"]:
+                            try:
+                                shortcut_note=" "+desktop_tools.make_shortcut(install.root)
+                            except (OSError,ValueError,subprocess.SubprocessError) as err:
+                                shortcut_note=" Launcher shortcut needs attention: "+str(err)
                         if selected and (play_job is None or not play_job.is_alive()):
                             import play_setup
                             play_lines.clear()
@@ -512,7 +1078,7 @@ def serve(root, channel):
                                     extension_note=" Brave Extensions opened; load the folder shown below."
                             except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as err:
                                 extension_note=" Extension setup needs attention: "+str(err)
-                        self.page("Setup saved."+poster_note+extension_note,welcome=True)
+                        self.page("Setup saved."+poster_note+shortcut_note+extension_note,welcome=True)
                     except (ValueError,OSError,subprocess.SubprocessError) as err:
                         self.page(str(err),welcome=True,values=values)
                 elif self.path in ("/welcome-open","/welcome-extension"):
@@ -554,17 +1120,19 @@ def serve(root, channel):
                     self.page("Package setup started. You can keep using Elysium.", play=True)
                 elif self.path == "/check":
                     chosen = None
-                    version, asset = latest(channel)
-                    if version <= install.version:
+                    test=install.test_revision
+                    version, asset = latest_test(channel) if test is not None else latest(channel)
+                    if version <= (test if test is not None else install.version):
                         self.page("You’re up to date.")
                     elif not asset:
                         self.page("No compatible update was published for this edition.")
                     else:
-                        chosen = (version, asset)
-                        self.page(f"Version {version} is ready. Close Elysium on your other tabs before installing.",
-                                  ("apply", f"Install v{version}"))
+                        chosen = (40 if test is not None else version, asset, version if test is not None else None)
+                        title=f"v40 testing build {version}" if test is not None else f"v{version}"
+                        self.page(f"{title} is ready. Close Elysium on your other tabs before installing.",
+                                  ("apply", f"Install {title}"))
                 elif self.path == "/apply" and chosen:
-                    version, (url, digest, size) = chosen
+                    version, (url, digest, size), test_revision = chosen
                     chosen = None
                     data = fetch(url, size)
                     if len(data) != size or not compare_digest(hashlib.sha256(data).hexdigest(), digest):
@@ -573,8 +1141,9 @@ def serve(root, channel):
                     native=bool(NATIVE_FILES.intersection(names))
                     if native and play_job is not None and play_job.is_alive():
                         raise ValueError("Let Play Setup finish, then check for updates again.")
-                    install.apply(data, version)
-                    self.page(f"Installed v{version}. " + ("Reopen Elysium from its launcher to restart the helper." if native else "Reload Elysium to use it."))
+                    install.apply(data, version, test_revision)
+                    title=f"v40 testing build {test_revision}" if test_revision is not None else f"v{version}"
+                    self.page(f"Installed {title}. " + ("Reopen Elysium from its launcher to restart the helper." if native else "Reload Elysium to use it.") + (" Then go to Settings → Browser extensions to reload the existing Helper; do not remove it." if any(n.startswith("Results/") for n in names) else ""))
                     restart=native
                 elif self.path == "/rollback":
                     chosen = None
@@ -602,16 +1171,28 @@ def serve(root, channel):
     with Server(("127.0.0.1", port), Handler) as server:
         install = Install(root, channel)
         install.recover()
+        import desktop_tools
+        try:
+            restored=desktop_tools.prepare_personalization_restore(install)
+            if restored: print("Personalization prepared from "+str(restored),flush=True)
+        except (OSError,ValueError,TypeError,KeyError) as err:
+            print("Personalization restore stopped: "+str(err),flush=True)
+        try:desktop_tools.wol_marker(install)
+        except (OSError,ValueError,TypeError,KeyError) as err:print("Wake Play shortcut unavailable: "+str(err),flush=True)
         import play_setup
         if hasattr(play_setup,"flashpoint_ready"):play_setup.flashpoint_ready(install)
         # Socket readiness wakes us immediately for a request. No per-second idle wake.
         until = time.monotonic() + 12 * 60 * 60
         while not restart:
             remaining=until-time.monotonic()
-            if remaining<=0 and not (play_job is not None and play_job.is_alive()):
+            sleep_timer.expire(play_job is not None and play_job.is_alive())
+            if remaining<=0 and sleep_timer.remaining() is None and not (play_job is not None and play_job.is_alive()):
                 break
+            due=sleep_timer.remaining()
             server.timeout=max(1,remaining) if remaining>0 else 15
+            if due is not None:server.timeout=min(server.timeout,max(.1,due))
             server.handle_request()
+        if remote_session is not None:remote_session.stop()
 
 
 def main():

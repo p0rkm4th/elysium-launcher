@@ -15,3 +15,7 @@ elysium-helper.log
 Elysium-*.ico
 
 .elysium-welcome.pending
+
+.elysium-setup.lock
+.elysium-setup-pending/
+.elysium-setup-stage-*/

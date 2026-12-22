@@ -344,7 +344,7 @@ const APP_GLYPHS=Object.freeze({
  disney:'M5 8q6-6 15-2M7 10v9h4c7 0 8-9 0-9z',
  hulu:'M5 17V6m0 6h4v5m4-6v6h4v-6m4-5v11',
  appletv:'M4 7h8m-4 0v11m7-6 2 6 4-6',
- peacock:'M5 12h2m3-3h2m3-3h2m2 7h2m-5 4h2m-5 2h2',
+ channelsurfer:'M8 3l4 4 4-4M5 7h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm3 14h8M5 14c3 0 3-3 6-3s4 3 7 3m-13 2c3 0 3-3 6-3s4 3 7 3',
  xbox:'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM6 7c5 2 9 6 11 10M18 7c-5 2-9 6-11 10',
  ps5:'M10 4v15m0-15c5 0 7 2 7 5s-2 4-4 2m-3 4-4 2q-2 2 3 2m4 0 6-2q3-2-2-2',
  steam:'M5 16l6 3 6-7m-3-5a4 4 0 1 0 8 0 4 4 0 1 0-8 0zm3 0h2M6 16a3 3 0 1 0 6 0 3 3 0 1 0-6 0z',
@@ -362,6 +362,7 @@ function smallGlyph(path){
  p.setAttribute('d',path);p.setAttribute('fill','none');p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.55');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);
  return svg;
 }
+window.ElysiumThemeCatalog=Object.freeze(Object.fromEntries(modes.map(([id,name])=>[id,name])));
 const defaults={theme:'abyss',delay:5,mode:9,military:false,effects:'adaptive',library:false};
 const pref=k=>profile.settings[k]??defaults[k];
 const tab=id=>profile.tabs.find(x=>x.id===id), grids={watch:$('#tiles'),play:$('#games'),work:$('#adminTiles')}, keys={watch:$('#watch'),play:$('#play'),work:$('#admin')};
@@ -605,7 +606,8 @@ let ctx,idlePalette,idleTones;
 function drawCity(){
  clearTimeout(drawTimer);
  if(overlay.hidden||document.hidden)return;
- const mode=pref('effects'),cap=mode==='balanced'?640:(mode==='low'?480:576);
+ const requested=pref('effects'),budget=ElysiumGlance.motionBudget,sample=budget?.start('public-city',media.matches?'still':requested);
+ const mode=sample?.tier||requested,cap=mode==='balanced'?640:(mode==='low'?480:576);
  const w=Math.min(cap,innerWidth),h=Math.max(1,Math.round(Math.min(550,w*innerHeight/innerWidth)*.76));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
  ctx ||= canvas.getContext('2d');
@@ -631,7 +633,7 @@ function drawCity(){
   ctx.fillStyle=tones.hull;ctx.fillRect(x,y,14,3);ctx.fillStyle=tones.rim;ctx.fillRect(x,y,14,1);
   ctx.fillStyle=tones.shadow;ctx.fillRect(x+4,y-6,3,6);ctx.fillStyle=tones.lantern;ctx.fillRect(x+8,y-2,2,2);
  }
- if(!still)drawTimer=setTimeout(drawCity,mode==='low'?250:166);
+ if(!still){const delay=mode==='low'?250:166;if(sample)budget.finish(sample,delay);drawTimer=setTimeout(drawCity,delay)}
 }
 function setClock(){
  const now=new Date(),text=now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit',hour12:!pref('military')});
@@ -639,7 +641,7 @@ function setClock(){
 }
 function runClock(){clearTimeout(clockTimer);if(document.hidden)return;setClock();clockTimer=setTimeout(runClock,60030-Date.now()%60000)}
 function startIdle(){if(document.hidden||document.querySelector('dialog[open]'))return;clearTimeout(idleTime);idleTime=0;overlay.hidden=false;main.inert=true;idleStarted=performance.now();idlePalette=idleTones=null;setClock();drawCity()}
-function wake(){if(overlay.hidden)return;overlay.hidden=true;main.inert=false;clearTimeout(drawTimer);canvas.width=canvas.height=1;$('#idle').focus({preventScroll:true});scheduleIdle()}
+function wake(){if(overlay.hidden)return;overlay.hidden=true;main.inert=false;clearTimeout(drawTimer);ElysiumGlance.motionBudget?.reset('public-city');canvas.width=canvas.height=1;$('#idle').focus({preventScroll:true});scheduleIdle()}
 function idleCheck(){
  idleTime=0;
  if(!overlay.hidden||document.hidden)return;
@@ -657,16 +659,17 @@ function scheduleIdle(reset=false){
 $('#idle').onclick=startIdle;$('#wake').onclick=wake;
 addEventListener('resize',drawCity,{passive:true});media.addEventListener('change',drawCity);
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){clearTimeout(drawTimer);clearTimeout(idleTime);idleTime=0;clearTimeout(clockTimer);return}
+ if(document.hidden){clearTimeout(drawTimer);ElysiumGlance.motionBudget?.reset('public-city');clearTimeout(idleTime);idleTime=0;clearTimeout(clockTimer);return}
  runClock();drawCity();scheduleIdle();
 });
 for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('close',scheduleIdle);
 for(const ev of ['pointerdown','pointermove','wheel','keydown'])document.addEventListener(ev,scheduleIdle,{passive:true});
 function move(dx,dy){
+ if(dx&&window.ElysiumTabletPages?.move(dx))return;
  const start=document.activeElement;if(!start||start===document.body){keys[active]?.focus();return}
  const area=document.querySelector('dialog[open]')||main,l=start.getBoundingClientRect();let best,score=Infinity;
  for(const e of area.querySelectorAll('a[href],button,input,select,summary')){
-  if(e===start||e.disabled||!e.getClientRects().length||e.tabIndex<0)continue;
+  if(e===start||e.disabled||!e.getClientRects().length||e.tabIndex<0||e.closest('[inert]'))continue;
   const r=e.getBoundingClientRect(),x=r.x+r.width/2-l.x-l.width/2,y=r.y+r.height/2-l.y-l.height/2;
   const along=x*dx+y*dy,across=Math.abs(dx?y:x);if(along<=3)continue;
   const s=along+across*3.3+(dx&&across>Math.max(l.height,r.height)*.64?400:0);
@@ -679,19 +682,5 @@ document.addEventListener('keydown',e=>{
  if(!overlay.hidden){e.preventDefault();wake();return}
  if(directions[e.key]&&!e.target.matches?.('input,select,textarea')){e.preventDefault();move(...directions[e.key])}
 });
-let padLoop=0,previous=[];
-function pad(){
- clearTimeout(padLoop);
- const g=Array.from(navigator.getGamepads?.()||[]).find(p=>p?.mapping==='standard');
- if(g&&!document.hidden){
-  const now=g.buttons.map(b=>b.pressed);
-  for(const [i,dir] of [[12,[0,-1]],[13,[0,1]],[14,[-1,0]],[15,[1,0]]])
-   if(now[i]&&!previous[i]){if(!overlay.hidden)wake();else move(...dir);scheduleIdle()}
-  if(now[0]&&!previous[0]){if(!overlay.hidden)wake();else document.activeElement?.click();scheduleIdle()}
-  if(now[1]&&!previous[1]){if(!overlay.hidden)wake();else document.querySelector('dialog[open]')?.close()}
-  previous=now;padLoop=setTimeout(pad,90);
- }
-}
-addEventListener('gamepadconnected',pad);addEventListener('gamepaddisconnected',pad);document.addEventListener('visibilitychange',pad);
 switchTab('watch');setScope();setTheme();runClock();scheduleIdle();
 })();

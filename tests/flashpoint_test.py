@@ -25,6 +25,7 @@ class FlashpointTests(TestCase):
    with self.assertRaises(ValueError):p.flashpoint_zip_extract(archive,stage)
    self.assertFalse((root/"bad").exists())
  def test_linux_install_and_link(self):
+  if os.name=="nt":self.skipTest("Linux desktop integration uses xdg-mime.")
   with tempfile.TemporaryDirectory() as t:
    root=Path(t);app=root/"app";app.mkdir()
    (app/"setup-flashpoint.py").write_bytes((Path(__file__).resolve().parents[1]/"Elysium/setup-flashpoint.py").read_bytes())
@@ -53,7 +54,7 @@ class FlashpointTests(TestCase):
   get.assert_not_called();self.assertIn("existing launch link verified",messages[0])
  def test_find_existing_download_without_redownload(self):
   with tempfile.TemporaryDirectory() as t:
-   root=Path(t);d=root/"Downloads/Flashpoint14";d.mkdir(parents=True);f=d/"start-flashpoint.sh";f.touch()
+   root=Path(t);d=root/"Downloads/Flashpoint14";d.mkdir(parents=True);f=d/("Launcher/Flashpoint.exe" if os.name=="nt" else "start-flashpoint.sh");f.parent.mkdir(parents=True,exist_ok=True);f.touch()
    with patch.object(p.Path,"home",return_value=root),patch.object(p,"flashpoint_ready",return_value=None),patch.object(p,"link_flashpoint",return_value=(d,f)) as link,patch.object(p,"flashpoint_download") as get:
     self.assertEqual(p.link_existing_flashpoint(None,lambda _:None),(d,f))
    link.assert_called_once();get.assert_not_called()

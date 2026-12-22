@@ -1,0 +1,35 @@
+name: Launcher regression (Windows and Linux)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, v40-testing]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.9', '3.13']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and native regression
+        run: |
+          python -m compileall -q desktop_tools.py elysium_update.py install-public.py setup_repair.py play_setup.py start_launcher.py tests
+          python -m unittest discover -s tests -p "*_test.py"
+      - name: Install test browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+      - name: Browser regression
+        run: python tests/ci_browser.py

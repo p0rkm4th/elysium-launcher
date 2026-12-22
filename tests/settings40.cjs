@@ -2,7 +2,7 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict'),fs=
 (async()=>{
  const root=process.argv[2], browser=await chromium.launch({headless:true,executablePath:process.env.ELYSIUM_TEST_BROWSER,args:['--no-sandbox']});
  try{
-  for(const [edition,port] of [['public',17660],['private',17661]])for(const viewport of [{width:390,height:720},{width:1280,height:720},{width:3840,height:2160}]){
+  for(const [edition,port] of [['public',17660],['private',17661]].filter(x=>(process.env.ELYSIUM_TEST_EDITIONS||'public,private').split(',').includes(x[0])))for(const viewport of [{width:390,height:720},{width:1280,height:720},{width:3840,height:2160}]){
    const p=await browser.newPage({viewport});const errors=[];p.on('pageerror',e=>errors.push(e.message));
    await p.goto(pathToFileURL(path.join(root,edition,'Elysium/Elysium.html')).href);
    await p.locator('#setup').click();

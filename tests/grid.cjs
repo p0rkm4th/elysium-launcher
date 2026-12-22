@@ -75,27 +75,33 @@ try{
    assert.equal(await p.locator('#games > a:focus').count(),1);
    assert.ok(await links.nth(1).evaluate(el=>el===document.activeElement));
    if(width>=1100){await p.keyboard.press('ArrowDown');assert.ok(await links.nth(6).evaluate(el=>el===document.activeElement))}
-   const work=await navigate(p,'admin');check(work,17);
-   assert.ok(work.overflow[1]<=1,'Work should fit: '+work.overflow);
-   if(width>=1280)assert.equal(work.pattern,'6,6,5');
+   const work=await navigate(p,'admin');check(work,10);
+   assert.ok(work.overflow[1]<=1,'Work page should fit: '+work.overflow);
+   if(width>=1100)assert.equal(work.pattern,'5,5');
+   await p.locator('#adminTiles>*:visible').first().focus();await p.keyboard.press('PageDown');
+   await p.waitForFunction(()=>document.querySelector('#adminTiles').dataset.elyPage==='2');
+   check(await snapshot(p,'admin'),7);
+   await p.keyboard.press('PageUp');await p.waitForFunction(()=>document.querySelector('#adminTiles').dataset.elyPage==='1');
    console.log('PASS',privateEdition?'private':'sanitized',width+'x'+height,'Watch',watch.pattern,'Play',play.pattern,'Work',work.pattern);
  }
- // Retain import order in a larger list; all tiles stay reachable by vertical scrolling.
+ // Retain import order in a larger list; a compact pager caps each view at ten.
  await p.setViewportSize({width:390,height:420});
  await p.locator('#adminTiles').evaluate(g=>{
    const template=g.firstElementChild;
    for(let i=0;i<18;i++)g.append(template.cloneNode(true));
  });
- await p.waitForFunction(()=>[...document.querySelectorAll('#adminTiles>*')].length===35&&document.querySelector('#adminTiles').dataset.rowLengths28.split(',').map(Number).reduce((a,b)=>a+b)===35);
- const s=await snapshot(p,'admin');check(s,35);assert.ok(s.overflow[1]>0);
- await p.locator('#adminTiles>*').last().focus();
- assert.ok(await p.locator('#adminTiles').evaluate(g=>g.scrollTop>0));
+ await p.waitForFunction(()=>[...document.querySelectorAll('#adminTiles>*')].length===35&&document.querySelector('#adminTiles').dataset.elyPageCount==='4');
+ check(await snapshot(p,'admin'),10);
+ for(let i=0;i<3;i++)await p.locator('#adminView .elyPagerNext').getByRole('button',{name:'Next app page'}).click();
+ await p.waitForFunction(()=>document.querySelector('#adminTiles').dataset.elyPage==='4');
+ check(await snapshot(p,'admin'),5);
+ assert.ok(await p.locator('#adminTiles>*').last().isVisible());
  await p.setViewportSize({width:1920,height:1080});
  await navigate(p,'watch');
  await p.locator('#tiles').evaluate(g=>g.lastElementChild.remove());
- await p.waitForFunction(()=>document.querySelector('#tiles').dataset.rowLengths28==='3,3,3');
+ await p.waitForFunction(()=>document.querySelector('#tiles').dataset.rowLengths28==='5,4');
  check(await snapshot(p,'watch'),9);
  assert.deepEqual(errors,[]);
- console.log('PASS full rows, in-place resize, arrow navigation, large-catalog scrolling');
+ console.log('PASS full rows, in-place resize, arrow navigation, large-catalog paging');
 }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

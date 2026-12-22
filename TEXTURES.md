@@ -18,14 +18,23 @@ option. The setting stays in your current browser profile.
 | Oxygen Graphite | Soft graphite contours with a fine keyline |
 | Amber Ambiance | Warm charcoal with a restrained copper trim |
 
-These are original, lightweight CSS surfaces, not imported skins. Spacing,
+There are six independent collections, with **82 total surfaces**:
+
+- **Core (10):** the original finishes above.
+- **Handheld (20):** pixel dialogue frames inspired by classic handheld menu choices, including multicolor circuitry, chrome, mosaic, frost, jewels, lace, and ribbon borders.
+- **Player (12):** Winamp-era inspired phosphor, brushed alloy, orange anodized, biomechanical copper, acid green, violet, compact rack and LCD finishes.
+- **Desktop heritage (18):** original adaptations of Enlightenment DR16/DR17, Moksha, Window Maker, AfterStep, FVWM, Fluxbox, CDE, ROX, Trinity, Clearlooks, IceWM, BeOS, IRIX, Amiga Workbench and OS/2.
+- **Console heritage (10):** inspired by GameCube, Dreamcast, PS2, PSP/PS3 XMB, Xbox and Xbox 360, Saturn, Wii, Vita and Switch.
+- **Game interfaces (12):** Emerald, Diamond, Pearl and Platinum-inspired menus; Watch Dogs ctOS, DedSec and Legion; Cyberpunk Night City, Netrunner, Militech and amber HUD variants.
+
+These are original, lightweight CSS surfaces and small generated vector borders, not imported skins. Spacing,
 controller navigation, wallpaper, animations and shortcuts are unchanged.
-The preview grid is created only when opened. No new images, fonts,
+The preview grid is created only when opened, one collection at a time. Pixel frame vectors are generated only on demand and cached locally. No downloaded images, fonts,
 background animation, continuous blur, or network requests are involved.
 
 Design references: [Winamp’s built-in Classic, Modern and Bento skins](https://support.winamp.com/winamp-desktop-player-for-windows),
 [Apple’s Aqua introduction](https://www.apple.com/newsroom/2000/01/05Apple-Unveils-Mac-OS-X/),
-and [Kodi’s separate TV skin settings](https://kodi.wiki/view/Settings/Interface/Skin).
+[Window Maker’s dock and screenshots](https://www.windowmaker.org/screenshots/), [Enlightenment](https://www.enlightenment.org/about-enlightenment), [Bodhi Moksha](https://www.bodhilinux.com/moksha-desktop/), [FVWM’s decorations](https://www.fvwm.org/Wiki/Decor/), [ROX Desktop](https://rox.sourceforge.net/desktop/screenshots.html), [Trinity](https://www.trinitydesktop.org/about.php), [Fluxbox](https://fluxbox.org/features/), [CDE](https://sourceforge.net/p/cdesktopenv/wiki/Home/), [Nintendo’s Diamond/Pearl menu manual](https://csassets.nintendo.com/noaext/image/private/t_KA_PDF/DS_Pokemon_Diamond), [Watch Dogs 2 UI team lead portfolio](https://www.alexricher.com/games/watch-dogs-2/), [CD Projekt RED press center](https://press.cdprojektred.com/en/238/604), and [Kodi’s separate TV skin settings](https://kodi.wiki/view/Settings/Interface/Skin).
 
 ## Wallpaper sources
 

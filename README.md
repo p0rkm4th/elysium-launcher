@@ -2,27 +2,51 @@
 A local, couch-friendly Windows and Linux launcher for Watch, Play and an optional Work tab.
 No server, account, telemetry, or package install is needed to open the launcher.
 
+## v40 testing (opt-in only)
+
+The public stable release is still v40. Test builds retain that app version and have a separate numbered test revision. [Download the v40 testing ZIP](https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/v40-testing.zip). Extract it and run **Setup-Elysium-Windows.cmd** or `bash Setup-Elysium-Linux.sh`. This is the one-time opt-in; it also updates your existing install in place. Thereafter **Settings → Check for updates** reads the testing branch, verifies the package hash and edition, and installs newer test revisions without changing your profile. Both public and personal installations keep their own configuration. If both folders exist, setup targets Elysium-TV; use the Linux script with `--personal-folder` or Python `install-public.py --personal-folder` on Windows for the alternate folder.
+
+Reload your existing Elysium Helper in Brave when prompted. Do not uninstall it: that may remove its history. First-time extension installation still requires Brave's own approval. Test builds are not stable releases and stable users never see them automatically.
+
 ## Quick install
 
 **Already have a customized or private Elysium?** The commands below install a separate public copy. They do not import personal settings, Work nodes, private themes or artwork, or browser history. Keep opening your existing `Elysium.html` at its original path in the same browser profile. Use **Check for updates** in that install for compatible updates; export/import tabs only if you intend to move the tab layout to another install.
 
 These commands download the current public build, verify Brave is available,
 and then create `Elysium-TV` under your home folder. If Brave is missing,
-setup installs the trusted WinGet package on Windows or the stable Flathub
-package on Linux. If Linux has neither Brave nor Flatpak, setup stops before
-writing the install. An existing browser or default browser choice is not
-replaced. Setup needs Python 3.9+, and Linux needs curl and unzip.
+setup installs the trusted WinGet package on Windows or stable Flathub
+package on Linux. It attempts to bootstrap missing WinGet/Flatpak and the
+installer prerequisites. Your OS may request approval. Existing browser profiles
+and the default browser are not replaced. Rerunning setup updates compatible app files in place or repairs the same version. It backs up replaced files and preserves local profiles, custom artwork, history and private Work configuration. It never downgrades a newer install.
 
-### Windows (PowerShell)
+### Windows (recommended: double-click setup)
+
+1. [Download the Elysium ZIP](https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip).
+2. Right-click the ZIP and choose **Extract All**.
+3. Open the extracted folder and double-click **Setup-Elysium-Windows.cmd**.
+4. Approve prerequisite installation if Windows asks, then follow the welcome wizard in Brave. Choose **Quick start (recommended)** if you are unsure.
+
+Already installed? Run the same setup to update or repair the existing installation without changing personal data. The Helper guide opens automatically; reload any existing extension instead of removing it.
+The setup window stays open if an error needs your attention. No need to copy a
+terminal command or install Python manually under normal supported conditions.
+The optional browser Helper still requires Brave's own permission prompts.
+
+### Windows (alternative: PowerShell)
 
 ```powershell
-$ErrorActionPreference='Stop'; $p=(Get-Command python.exe -All -ErrorAction SilentlyContinue | Where-Object {$_.Source -notlike '*\WindowsApps\*'} | Select-Object -First 1).Source; if(!$p){$p=Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'; if(!(Test-Path -LiteralPath $p)){winget install --id Python.Python.3.13 --exact --source winget --scope user --accept-source-agreements}; if(!(Test-Path -LiteralPath $p)){throw 'Python installation did not complete'}}; $t=Join-Path $env:TEMP ('elysium-'+[guid]::NewGuid()); New-Item -ItemType Directory $t | Out-Null; try { $z=Join-Path $t 'elysium.zip'; Invoke-WebRequest -UseBasicParsing 'https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip' -OutFile $z; Expand-Archive -LiteralPath $z -DestinationPath $t; & $p "$t\elysium-launcher-main\install-public.py"; if($LASTEXITCODE -ne 0){throw 'Elysium setup stopped; see above'} } finally { Remove-Item -LiteralPath $t -Recurse -Force }
+$ErrorActionPreference='Stop'; $p=(Get-Command python.exe -All -ErrorAction SilentlyContinue | Where-Object {$_.Source -notlike '*\WindowsApps\*'} | Select-Object -First 1).Source; if(!$p){$py=Get-Command py.exe -ErrorAction SilentlyContinue; if($py){$p=(& $py.Source -3 -c 'import sys; print(sys.executable)' 2>$null | Select-Object -Last 1)}}; if($p -and (Test-Path -LiteralPath $p)){& $p -c 'import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)';if($LASTEXITCODE -ne 0){$p=$null}}; if(!$p -or !(Test-Path -LiteralPath $p)){if(!(Get-Command winget.exe -ErrorAction SilentlyContinue)){try{Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe}catch{}; if(!(Get-Command winget.exe -ErrorAction SilentlyContinue)){$a=Join-Path $env:TEMP ('elysium-appinstaller-'+[guid]::NewGuid()+'.msixbundle');try{Invoke-WebRequest -UseBasicParsing 'https://aka.ms/getwinget' -OutFile $a;$sig=Get-AuthenticodeSignature -LiteralPath $a;if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)'){throw 'App Installer signature verification failed'};Add-AppxPackage -Path $a}finally{Remove-Item -LiteralPath $a -Force -ErrorAction SilentlyContinue}}}; $w=Get-Command winget.exe -ErrorAction SilentlyContinue; if(!$w){throw 'Install App Installer from Microsoft Store, then retry'}; & $w.Source install --id Python.Python.3.13 --exact --source winget --scope user --accept-source-agreements; $p=Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe';if(!(Test-Path -LiteralPath $p)){throw 'Python installation did not complete'}}; $t=Join-Path $env:TEMP ('elysium-'+[guid]::NewGuid()); New-Item -ItemType Directory $t | Out-Null;try{$z=Join-Path $t 'elysium.zip';Invoke-WebRequest -UseBasicParsing 'https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip' -OutFile $z;Expand-Archive -LiteralPath $z -DestinationPath $t;& $p "$t\elysium-launcher-main\install-public.py";if($LASTEXITCODE -ne 0){throw 'Elysium setup stopped; see above'}}finally{Remove-Item -LiteralPath $t -Recurse -Force}
 ```
 
-### Linux (Bash)
+### Linux (download and run setup)
+
+1. [Download the Elysium ZIP](https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip) and extract it.
+2. Open the extracted folder in a terminal (usually right-click → Open Terminal Here).
+3. Run `bash Setup-Elysium-Linux.sh` and choose **Quick start (recommended)** in Brave.
+
+### Linux (alternative: Bash one-liner)
 
 ```bash
-bash -c 'set -e; t=$(mktemp -d); trap "rm -rf -- \"$t\"" EXIT; curl -fLsS --proto "=https" "https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip" -o "$t/elysium.zip"; unzip -q "$t/elysium.zip" -d "$t"; cd "$t/elysium-launcher-main"; python3 install-public.py "$@"' _
+bash -c 'set -e; if ! command -v python3 >/dev/null || ! command -v curl >/dev/null || ! command -v unzip >/dev/null; then echo "Installing Python, curl and unzip (system approval may be required)"; elevate=(); if [ "$(id -u)" -ne 0 ]; then elevate=(sudo); fi; if command -v pacman >/dev/null; then "${elevate[@]}" pacman -S --needed python curl unzip; elif command -v apt-get >/dev/null; then "${elevate[@]}" apt-get install -y python3 curl unzip; elif command -v dnf >/dev/null; then "${elevate[@]}" dnf install -y python3 curl unzip; elif command -v zypper >/dev/null; then "${elevate[@]}" zypper install -y python3 curl unzip; else echo "Install Python 3.9+, curl and unzip with your package manager."; exit 1; fi; fi; t=$(mktemp -d); trap "rm -rf -- \"$t\"" EXIT; curl -fLsS --proto "=https" "https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/main.zip" -o "$t/elysium.zip"; unzip -q "$t/elysium.zip" -d "$t"; cd "$t/elysium-launcher-main"; python3 install-public.py "$@"' _
 ```
 
 ### Already on public v34?
@@ -35,7 +59,7 @@ with the public setup scripts.
 
 ### First-run setup
 
-A fresh install opens **Welcome to Elysium** in Brave. Choose a base theme,
+A fresh install opens **Welcome to Elysium** in Brave. Choose **Quick start (recommended)** to open the default launcher and create a shortcut without optional installs. Or customize setup: choose a base theme,
 leave Work hidden or enable it, and add up to three shortcuts. The optional
 Play step installs and links supported clients for you. The optional Helper
 step is selected by default: the installer checks the included extension,
@@ -119,10 +143,17 @@ For Windows, see [Windows setup](WINDOWS.md). Elysium does not bundle Flashpoint
 
 ### App grid
 
-Equal-length rows are preferred when the tiles remain comfortably sized.
-When the count does not divide evenly, rows differ by at most one tile and the
-shorter rows are centered. The tile grid responds to window size without polling;
-an unusually short window or large catalog can scroll vertically.
+Channel Surfer replaces Peacock in the default Watch catalog, with a retro TV
+guide shortcut. An existing custom Peacock link or watch history is not
+removed. Custom Channel Surfer lineups are managed by the external service.
+
+The default Tablet layout uses at most five columns and two rows on a TV.
+Every page contains at most ten apps, in usage order. Larger catalogs have
+left/right page arrows, Page Up/Down, touch swipes, and D-pad navigation across
+row edges. A final partial page is balanced and centered. Narrow viewports use
+a responsive arrangement; extremely short windows can still scroll within a
+page. XMB, Dashboard and Workstation Dock retain their own uncapped layouts.
+The grid responds to window size without polling.
 
 To verify with Playwright installed and a clean launcher at `/path/to/Elysium`:
 `node tests/grid.cjs /path/to/Elysium`. Optionally set `ELYSIUM_TEST_BROWSER`
@@ -156,10 +187,179 @@ administer; dashboards do not need SSH key access.
 
 ### Surface textures
 
-**Theme → Texture** lets you use an original dark Aero, matte, industrial, or retro surface with any palette. See [the finish guide](TEXTURES.md).
+**Theme → Texture** provides 82 original finishes across Core, Handheld, Player, Desktop heritage, Console heritage and Game interfaces. Dark Aero stays the default; textures remain independent of palette and wallpaper. **Layout** offers Tablet, Cross Media (XMB-inspired), Console Dashboard (Xbox-inspired), and Workstation Dock (Window Maker-inspired). **Quick look** optionally pairs a layout and texture together while retaining the wallpaper and color palette. See [the finish guide](TEXTURES.md).
 
 ### Franchise-inspired palettes
 
 Search or filter the Theme picker for 287 franchise-inspired palettes spanning 24 groups (at least 10 each). [Browse optional wallpaper sources](THEME-SOURCES.md). The public release contains palettes, not third-party wallpaper files.
 
 Personal editions can import the downloaded franchise collection under **Settings → System → About Elysium → Import franchise collection** with the current native helper. This is a local import, not a public release of third-party artwork.
+
+### Controllers
+
+Connect a USB or Bluetooth controller in your operating system, then press a
+button while Elysium is focused. Standard gamepads use the directional pad or
+left stick, primary button to select and secondary button to go back.
+For a controller the browser exposes without standard mapping, open
+**Settings → Controller setup** (Personal: **System**) and map six directions
+and actions once. No vendor-specific driver is installed by Elysium.
+Unrecognised hardware must first be supported by your OS and browser.
+
+### Clean uninstall and restore
+
+In **Settings → About Elysium**, choose **Export settings & uninstall**. Save
+the exported JSON to Downloads, review the native removal page, then choose
+**Back up & remove Elysium**. The launcher saves an edition-scoped local backup
+under `~/.elysium-backups` before removing the standard Elysium folder.
+Close the launcher and check the backup's uninstall-status.txt for confirmation.
+Reinstalling the same edition at the original path automatically prepares
+the saved settings and raster artwork. Personal backups are never imported into public installs. If a matching
+personal backup is found, setup restores the private edition from your original
+local `Elysium-Private-TV.zip` in Downloads and refreshes the shared code. If that source ZIP has changed or was not present during backup, setup asks you
+to confirm it first. If you intentionally want a public copy instead, run
+setup with `--public-only`. Brave, streaming sign-ins, game software, saves outside
+the Elysium folder and shared game links are kept. The backup may contain
+private service addresses; do not share it.
+
+### Continue watching and playing
+
+The optional Elysium Helper provides exact title links and a unified Resume
+view across supported streaming services, with observed player position where
+available. YouTube resumes using its supported timestamp link; other services
+manage playback resume themselves. Open-web return links are not counted as
+watched. Play shortcuts reopen the app or client; they do not claim to know
+a game's save position. No additional browser permissions are requested and
+tracking remains device-local and opt-in.
+
+### Couch keyboard and phone remote
+
+With a controller connected, the keyboard icon appears in the dock. Use it
+for Watch or Play search, or select a search field with a supported controller.
+In Settings, choose **Phone remote** and **Start phone remote and display QR**.
+Scan on a phone connected to the same trusted home LAN, then return the TV to
+the Elysium tab. The remote can navigate only Elysium, uses a random pairing
+token expiring in ten minutes, and is off by default. It opens no firewall
+or public port forwarding. Guest-network isolation or an OS firewall can
+prevent pairing; no security setting is changed automatically. Stop the
+remote in Settings whenever you like.
+
+### Living city and personal Command Center
+
+The optional living-city lights in the public edition show recent local
+launcher opens only; they never imply remote services are healthy. The
+personal edition's Work tab includes a read-only Haunt Command Center
+using the existing local monitoring snapshot. It shows reported aggregate
+request activity, service states and snapshot freshness. Optional collector
+settings retain a local backup and expose only node fields already provided
+by the existing fleet response; restart the existing collector normally to
+pick up that patch. GPU and agent data are marked unreported unless the
+snapshot actually supplies them. No private endpoint or personal inventory
+is included in the public distribution.
+
+### Couch controls, calibration and repair
+
+Hold **Start/Menu** on a standard gamepad for about one second, or press
+**Ctrl+Alt+E** in Elysium to open Quick Controls. A custom-mapped controller can
+learn a spare button from Settings → TV & controller calibration (private:
+System). The same panel lets you adjust the TV safe area, interface scale and
+stick dead zone; save or reset the calibration without changing your artwork
+or layout. Existing private standard-controller handling retains its original
+stick threshold; custom mapped controllers use the adjustable threshold.
+The public first-run wizard offers calibration when initially launching the
+app. Existing installs can calibrate through Settings at any time.
+
+Volume & sleep timer opens the local launcher helper. Adjust system volume,
+mute, or explicitly start a 15/30/60/90/120-minute system sleep timer. The
+timer continues while you use other browser tabs, is cancellable from the
+same panel, and is cancelled if the helper restarts or Play Setup is running
+when it expires. OS-level sleep must be supported and permitted; the helper
+does not elevate privileges. Browser-only opening of the HTML does not start
+the native helper.
+
+Adaptive motion now reduces the visible city canvas quality only after
+sustained slow render timings, and can recover to normal quality after a
+healthy interval. Explicit low/full/still and system reduced-motion settings
+remain respected; no new background animation loop is introduced.
+
+**Settings → Repair Center** checks launcher and extension files, bundled
+helper version, the last update state, and the current Play Setup session.
+The repair option restores only missing, allowed extension files from a
+hash-verified matching release or restores the known missing stylesheet.
+It does not alter existing customizations or approve browser permissions.
+
+### Optional TV appliance mode and local gaming
+
+**Settings → TV appliance mode** can start Elysium fullscreen in the current
+Brave profile, or add user-only login startup and return shortcuts. No kiosk
+lock, browser-profile replacement, default browser change or system-wide
+installer is used. On Windows the return desktop shortcut uses Ctrl+Alt+Home.
+On Linux, bind the provided return command to a custom keyboard shortcut in
+your desktop settings. An existing window can be focused on supported X11 or
+Windows sessions; otherwise the command opens it again. Disable the startup
+entry from the same page.
+
+In **Play → Local game library**, request a one-time local scan for installed
+Steam titles and optionally ROMs already stored in one local folder. Supported
+ROM entries launch only with the corresponding installed RetroArch core.
+Flashpoint appears as a linked library launcher, not a list of games that have
+never been downloaded. The scan does not traverse your home directory or
+contact your Steam account.
+
+**Settings → Wake gaming PC** lets you configure a target's unicast MAC and
+the broadcast address of a directly connected private IPv4 subnet. Enable its
+optional Play shortcut. Each explicit Wake button sends one LAN magic packet;
+there are no scans, automatic wakes, firewall changes, or Internet relays.
+Confirm the gaming PC is ready and use the configured remote-play link to
+connect. The target must support and enable Wake-on-LAN. Configuration is local,
+edition-scoped, and can be explicitly forgotten.
+
+### Phone companion dashboard
+
+Start **Settings → Phone remote**, open the pairing URL or scan the QR code,
+and keep both devices on your trusted local Wi-Fi. The dashboard has a
+touch navigation pad, directional controls and a phone keyboard which fills
+the focused Elysium search field without submitting it. It does not input
+text into third-party sites or passwords.
+
+Add up to 20 media titles or ordinary HTTP(S) share links to the local
+companion queue without interrupting the TV. The queue remains on this
+device after pairing ends. Its optional dock button appears when items exist;
+select a title on the TV to open its link or search it. Remove entries in the
+phone dashboard or the native Phone remote page. Pairing expires after ten
+minutes and binds to one peer; it is not a remote desktop or cloud service.
+
+### Theme workshop and optional dashboards
+
+Open **Theme workshop** from Appearance or the theme picker to export a
+visual-only JSON file. It contains a color palette, built-in theme reference,
+texture, layout and supported motion preferences. An optional local still
+wallpaper can be included only when you choose to share it; built-in
+third-party wallpaper assets and Wallpaper Engine paths are not copied.
+Import previews the palette and still image before applying, and carries a
+portable palette across editions when a theme ID is unavailable. No app
+shortcuts, account data, usage, history, node addresses or guest Wi-Fi data
+are included. Invalid files, executable image formats and oversized images
+are refused.
+
+**Watch History → Roulette** picks a title only when you ask: Unfinished
+requires observed incomplete playback, Queued uses the local phone companion
+media queue, and Mix offers both with other recorded named titles. Draw again
+or open the selected title deliberately. No autoplay or remote recommender is
+started, and the history opt-in remains in place.
+
+**Settings → HTPC dashboard** samples only this device when opened or
+refreshed. CPU, temperature, RAM, install-volume storage, audio output and
+network link are shown when the OS provides a supported reading. Unavailable
+readings are labeled; it is not a homelab monitor or throughput test.
+
+**Settings → Remote-play dashboard** (also linked from the Local game library)
+detects supported local clients and lets users save up to eight private LAN
+or Tailscale IPv4 targets by name. Device reminders and client links are
+local. An explicit Check configured targets action uses exact locally
+reported Tailscale peer matching, otherwise at most one bounded ICMP request
+per distinct directly connected private LAN address; no port scanning,
+network discovery, continuous polling, pairing, login or automatic launch.
+A successful response is reachability evidence, not proof of streaming
+readiness; a missing response is unverified. Both native dashboards inherit
+the launcher's palette, texture family and layout density, with no animated
+background or additional rendering loop.

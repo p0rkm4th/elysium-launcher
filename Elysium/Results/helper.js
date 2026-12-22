@@ -75,9 +75,26 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   const event=HistoryCore.row(Object.hasOwn(HistoryCore.streams,source)?{...msg,url:HistoryCore.stream(senderURL(sender)).url}:msg,source);if(!event){reply({ok:false});return}
   return sendAsync(async()=>{
    const state=await read();if(!state.enabled||(source==='youtube'&&!state.youtube)||(Object.hasOwn(HistoryCore.streams,source)&&!state[source]))return {ok:false,paused:true};
-   const previous=state.events.find(e=>e.kind===event.kind&&e.url===event.url&&e.evidence===event.evidence&&(event.evidence!=='played'||e.title===event.title));
-   if(previous&&event.at-previous.at<(event.evidence==='played'?60*60*1000:15000))return {ok:true,duplicate:true};
-   state.events.unshift({...event,id:crypto.randomUUID()});state.events=state.events.slice(0,LIMIT);await write(state);return {ok:true};
+   const previous=state.events.find(e=>e.kind===event.kind&&e.url===event.url&&e.evidence===event.evidence&&(event.evidence!=='played'||(e.title===event.title&&e.source===event.source)));
+   if(previous&&event.at-previous.at<(event.evidence==='played'?60*60*1000:15000)){
+    if(event.progress&&(!previous.progress||event.at-previous.progress.at>=15000)){previous.progress=event.progress;await write(state)}
+    return {ok:true,duplicate:true,eventId:previous.id};
+   }
+   const id=crypto.randomUUID();state.events.unshift({...event,id});state.events=state.events.slice(0,LIMIT);await write(state);return {ok:true,eventId:id};
+  },reply);
+ }
+ if(msg?.type==='history:checkpoint'){
+  const source=sourceFor(msg,sender);
+  if(source!=='youtube'&&!Object.hasOwn(HistoryCore.streams,source))return;
+  const sample=HistoryCore.progress(msg),url=source==='youtube'?HistoryCore.cleanURL(senderURL(sender),'watch')?.url:HistoryCore.stream(senderURL(sender))?.url;
+  if(!sample||typeof msg.eventId!=='string'||msg.eventId.length>64||!url){reply({ok:false});return}
+  return sendAsync(async()=>{
+   const state=await read();if(!state.enabled||!state[source])return {ok:false,paused:true};
+   const event=state.events.find(e=>e.id===msg.eventId&&e.kind==='watch'&&e.evidence==='played'&&e.source===source&&e.url===url);
+   if(!event)return {ok:false,missing:true};
+   // Sampling is sparse and doesn't count another play or refresh the original visit date.
+   if(!event.progress||sample.at-event.progress.at>=15000){event.progress=sample;await write(state)}
+   return {ok:true};
   },reply);
  }
  if(!localPage(sender))return;

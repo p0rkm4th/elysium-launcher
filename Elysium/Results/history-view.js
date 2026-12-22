@@ -18,15 +18,104 @@ const HistoryView=(()=>{
   }
   return [...grouped.values()];
  }
- function link(event,caption){
-  const a=el('a','ehLink',caption||event.title);a.href=event.url;a.target='_blank';a.rel='noopener noreferrer';
-  if(event.url.startsWith('elysium:'))a.removeAttribute('target');
-  const log=()=>request('history:record',{kind:event.kind,title:event.title,url:event.url});
+ function observation(event){
+  const p=event?.progress;
+  if(event?.evidence!=='played'||!p||!Number.isFinite(p.position)||!Number.isFinite(p.duration)||p.position<0||p.duration<1||p.duration>86400||p.position>p.duration)return null;
+  return p;
+ }
+ function partial(event){const p=observation(event);return !!(p&&p.position>=1&&p.position/p.duration<.95)}
+ function namedOpen(e){
+  if(e.evidence!=='opened'||!['results','launcher'].includes(e.source)||!e.title||e.title.trim().toLowerCase()===e.service?.toLowerCase())return false;
+  try{const u=new URL(e.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return false;return (u.origin==='https://www.youtube.com'&&u.pathname==='/watch'&&/^[A-Za-z0-9_-]{11}$/.test(u.searchParams.get('v')||''))||!/^\/(?:home|browse|watch|tv)?\/?$/i.test(u.pathname)}catch{return false}
+ }
+ function resumeEvents(events,kind){
+  // Keep the exact latest link for every episode or app. Don't conflate episodes
+  // just because their provider exposes the same series title. Opened search
+  // results are useful return links but are never promoted to playback evidence.
+  const sorted=events.filter(e=>e.kind===kind&&(kind==='watch'?(named(e)||namedOpen(e)):e.evidence==='opened')).sort((a,b)=>(observation(b)?.at||b.at)-(observation(a)?.at||a.at));
+  const unique=new Map();
+  for(const event of sorted){
+   const previous=unique.get(event.url);
+   if(!previous||(kind==='watch'&&named(event)&&!named(previous)))unique.set(event.url,event);
+  }
+  const rows=[...unique.values()];
+  const rank=e=>partial(e)?2:named(e)?1:0;
+  return kind==='watch'?rows.sort((a,b)=>rank(b)-rank(a)||(observation(b)?.at||b.at)-(observation(a)?.at||a.at)):rows;
+ }
+ function resumeURL(event){
+  if(event.source==='youtube'&&partial(event)){
+   try{const u=new URL(event.url);if(u.origin==='https://www.youtube.com'&&u.pathname==='/watch'&&/^[A-Za-z0-9_-]{11}$/.test(u.searchParams.get('v')||'')){u.searchParams.set('t',String(Math.floor(event.progress.position)));return u.href}}catch{}
+  }
+  return event.url;
+ }
+ function clock(seconds){
+  const s=Math.floor(seconds),h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=String(s%60).padStart(2,'0');
+  return h?h+':'+String(m).padStart(2,'0')+':'+r:m+':'+r;
+ }
+ function detail(event){
+  if(event.kind==='play')return 'Reopen app · '+event.service;
+  if(event.evidence==='opened')return 'Reopen link · '+event.service+' · playback not observed';
+  const p=observation(event);
+  if(!p)return 'Reopen title · '+event.service;
+  const time='Last seen '+clock(p.position)+' / '+clock(p.duration);
+  return (partial(event)?'Continue':'Reopen title')+' · '+event.service+' · '+time;
+ }
+ function meter(event){
+  const p=observation(event);if(!p)return null;
+  const bar=el('progress','ehResumeMeter');bar.max=p.duration;bar.value=p.position;
+  bar.setAttribute('aria-label','Last observed player position: '+clock(p.position)+' of '+clock(p.duration));return bar;
+ }
+ function link(event,caption,resume=false){
+  const a=el('a','ehLink',caption||event.title);a.href=resume?resumeURL(event):event.url;a.target='_blank';a.rel='noopener noreferrer';
+  if(/^(?:elysium:|elysium-flashpoint:\/\/play$)/.test(event.url))a.removeAttribute('target');
+  const log=()=>request('history:record',{kind:event.kind,title:event.title,url:event.url,app:event.evidence==='app'});
   a.addEventListener('click',log);a.addEventListener('auxclick',e=>{if(e.button===1)log()});
   return a;
  }
+ function resumeLink(event){
+  const a=link(event,event.title,true);a.classList.add('ehResumeCard');a.textContent='';
+  a.append(el('span','ehResumeName',event.title),el('small','ehResumeMeta',detail(event)));
+  const p=meter(event);if(p)a.append(p);
+  a.setAttribute('aria-label',event.title+' · '+detail(event));return a;
+ }
+ // Local-title roulette, with explicit modes. Only exact named title links from
+ // this device are candidates; app opens and title-less player events are excluded.
+ function queueTitles(){
+  const raw=document.getElementById('elyCompanionQueueButton')?.dataset.elyQueue;
+  if(typeof raw!=='string'||raw.length>35000)return [];
+  try{
+   const items=JSON.parse(raw);if(!Array.isArray(items))return [];
+   return items.slice(0,20).flatMap(q=>{
+    if(!q||typeof q.id!=='string'||!q.title||typeof q.title!=='string'||q.title.length>100)return [];
+    let url='';if(q.url){const u=new URL(q.url);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return [];url=u.href}
+    return [{kind:'watch',title:q.title,url,service:'Companion queue',evidence:'queued',source:'companion',queueId:q.id}];
+   });
+  }catch{return []}
+ }
+ const rouletteId=e=>e?.url||('queue:'+e?.queueId);
+ function roulettePool(events,scope='unfinished',queue=[]){
+  const rows=resumeEvents(events,'watch').filter(e=>namedOpen({...e,evidence:'opened',source:'results'}));
+  if(scope==='queued')return queue;
+  if(scope==='unfinished')return rows.filter(partial);
+  if(scope==='mix'){const seen=new Set(rows.map(rouletteId));return [...rows,...queue.filter(e=>!seen.has(rouletteId(e)))]}
+  return [];
+ }
+ function roulettePick(rows,previous='',random=Math.random){
+  if(!rows.length)return null;
+  const available=rows.filter(e=>rouletteId(e)!==previous);
+  const choices=available.length?available:rows;
+  return choices[Math.min(choices.length-1,Math.max(0,Math.floor(random()*choices.length)))]||null;
+ }
+ function rouletteDetail(e){
+  if(e.evidence==='queued')return 'Queued on this TV · playback not observed';
+  if(e.evidence==='opened')return 'Opened here · playback not observed · '+e.service;
+  if(e.source==='manual')return 'Marked watched manually · '+e.service;
+  const observed=observation(e);
+  if(observed)return (partial(e)?'Unfinished playback observed':'Playback observed')+' · '+e.service+' · '+clock(observed.position)+' / '+clock(observed.duration);
+  return 'Named playback observed · '+e.service;
+ }
  function mount(root,kind,{close=null,switchKinds=false}={}){
-  let state={enabled:false,youtube:false,netflix:false,hulu:false,prime:false,events:[]},mode='recent',filter='',dayLimit=50,problem='';
+  let state={enabled:false,youtube:false,netflix:false,hulu:false,prime:false,events:[]},mode='resume',filter='',dayLimit=50,problem='',rouletteScope='unfinished',rouletteChoice=null,rouletteKey='';
   function message(text){list.replaceChildren(el('p','ehEmpty',text))}
   const title=el('h2','','History'),header=el('header','ehHead');header.append(title);
   if(close)header.append(button('Done',close));
@@ -34,8 +123,41 @@ const HistoryView=(()=>{
   const lane=el('div','ehControls'), controls=el('div','ehControls'),list=el('div','ehList'), settings=el('div','ehSettings');
   const search=el('input','ehFilter');search.type='search';search.placeholder='Find a title or service';search.setAttribute('aria-label','Filter history');
   const count=el('small','ehCount');
-  if(switchKinds){for(const k of ['watch','play']){const b=button(k==='watch'?'Watch':'Play',()=>{kind=k;mode='recent';filter='';search.value='';render()});b.dataset.kind=k;lane.append(b)}}
-  const tabs=['recent','most','opened','full'].map(k=>{const b=button({recent:'Recent',most:'Most Watched',opened:'Opened',full:'All Activity'}[k],()=>{mode=k;dayLimit=50;render()});b.dataset.mode=k;controls.append(b);return b});
+  if(switchKinds){for(const k of ['watch','play']){const b=button(k==='watch'?'Watch':'Play',()=>{kind=k;mode='resume';filter='';search.value='';render()});b.dataset.kind=k;lane.append(b)}}
+  const tabs=['resume','recent','most','opened','full','roulette'].map(k=>{const b=button({resume:'Resume',recent:'Recent',most:'Most Watched',opened:'Opened',full:'All Activity',roulette:'Roulette'}[k],()=>{mode=k;dayLimit=50;render()});b.dataset.mode=k;controls.append(b);return b});
+  const roulettePanel=el('section','ehRoulette'),rouletteModes=el('div','ehControls'),rouletteActions=el('div','ehControls');
+  roulettePanel.setAttribute('aria-label','Media roulette');
+  const rouletteDescription=el('p','ehHint','Pick from the phone’s media queue or titles already recorded on this device. Unfinished uses observed incomplete playback; Mix includes queued, played, manually marked or opened titles. Nothing opens until you choose it.');
+  const scopeButtons=[['unfinished','Unfinished'],['queued','Queued'],['mix','Mix']].map(([id,label])=>{
+   const b=button(label,()=>{if(rouletteScope!==id){rouletteScope=id;rouletteChoice=null}paintRoulette()});b.dataset.scope=id;return b;
+  });
+  const rouletteResult=el('div','ehRouletteResult');rouletteResult.setAttribute('aria-live','polite');
+  const draw=button('Draw a title',()=>{const chosen=roulettePick(roulettePool(state.events,rouletteScope,queueTitles()),rouletteChoice?rouletteId(rouletteChoice):'');rouletteChoice=chosen;paintRoulette()});
+  rouletteModes.append(...scopeButtons);rouletteActions.append(draw);
+  roulettePanel.append(rouletteDescription,rouletteModes,rouletteActions,rouletteResult);
+  function paintRoulette(){
+   const pool=roulettePool(state.events,rouletteScope,queueTitles()),choice=pool.find(e=>rouletteChoice&&rouletteId(e)===rouletteId(rouletteChoice))||null;
+   rouletteChoice=choice;
+   scopeButtons.forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.scope===rouletteScope));if(b.dataset.scope==='queued')b.hidden=!document.getElementById('elyCompanionQueueButton')});
+   draw.textContent=choice?'Draw again':'Draw a title';
+   draw.disabled=!pool.length||!!choice&&pool.length===1;
+   const key=JSON.stringify([rouletteScope,pool.length,choice]);
+   if(key===rouletteKey)return;
+   rouletteKey=key;rouletteResult.replaceChildren();
+   if(!pool.length){
+    rouletteResult.append(el('p','ehEmpty',rouletteScope==='unfinished'?'No observed unfinished titles. Track a compatible player or choose Mix.':rouletteScope==='queued'?'No titles in the companion queue. Add one from your phone, then select Queued again.':'No named local titles. Play a compatible video, open a search result or add a title to your queue.'));
+    return;
+   }
+   rouletteResult.append(el('small','ehCount',pool.length+' eligible '+(pool.length===1?'title':'titles')));
+   if(!choice){rouletteResult.append(el('p','ehEmpty','Ready when you are. Draw once to reveal a title.'));return}
+   const title=el('h3','ehRouletteTitle',choice.title),detail=el('p','ehRouletteMeta',rouletteDetail(choice));
+   rouletteResult.append(title,detail);
+   const progress=meter(choice);if(progress)rouletteResult.append(progress);
+   const open=choice.evidence==='queued'&&!choice.url?button('Search selected title',()=>document.dispatchEvent(new CustomEvent('elysium:companion-search',{detail:choice.title}))):link(choice,partial(choice)?'Continue selected title':'Open selected title',true);
+   open.classList.add('ehRouletteLaunch');open.setAttribute('aria-label',open.textContent+': '+choice.title);
+   rouletteResult.append(open);
+   if(pool.length===1)rouletteResult.append(el('small','ehHint','Only one eligible title right now.'));
+  }
   const pause=button('Enable History',()=>update(request('history:settings',{enabled:!state.enabled})));
   const youtube=button('Track YouTube playback',()=>update(request('history:settings',{youtube:!state.youtube})));
   const erase=button('Clear All',()=>{if(confirm('Clear Watch and Play history from this browser?'))update(request('history:erase',{all:true}))});
@@ -71,7 +193,7 @@ const HistoryView=(()=>{
   const signal=el('p','ehHint');
   services.append(signal);
   settings.append(pause,erase);
-  root.append(header,status,lane,controls,search,list,count,settings,services,manual,hint);
+  root.append(header,status,lane,controls,search,list,count,roulettePanel,settings,services,manual,hint);
   search.oninput=()=>{filter=search.value.trim().toLowerCase();dayLimit=50;render()};
   function inRecord(e){return e.kind===kind&&(!filter||e.title.toLowerCase().includes(filter)||e.service.toLowerCase().includes(filter))}
   function meta(e){
@@ -102,9 +224,13 @@ const HistoryView=(()=>{
    title.textContent=(kind==='watch'?'Watch':'Play')+' History';
    [...lane.children].forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.kind===kind)));
    const events=state.events.filter(inRecord);
-   tabs[0].textContent=kind==='watch'?'Recently Watched':'Recent';
-   tabs[1].textContent=kind==='watch'?'Most Watched':'Most Launched';
-   tabs[2].hidden=kind!=='watch';
+   tabs[0].textContent=kind==='watch'?'Resume titles':'Reopen apps';
+   tabs[1].textContent=kind==='watch'?'Recently Watched':'Recent launches';
+   tabs[2].textContent=kind==='watch'?'Most Watched':'Most Launched';
+   tabs[3].hidden=tabs[5].hidden=kind!=='watch';
+   const rouletteActive=kind==='watch'&&mode==='roulette';
+   roulettePanel.hidden=!rouletteActive;search.hidden=list.hidden=count.hidden=rouletteActive;
+   if(!rouletteActive){rouletteChoice=null;rouletteKey='';}
    for(const b of tabs)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
    pause.textContent=state.enabled?'Pause History':state.events.length?'Resume History':'Enable History';
    youtube.textContent=state.youtube?'Stop tracking YouTube playback':'Track YouTube playback';
@@ -123,10 +249,16 @@ const HistoryView=(()=>{
     ?'Playback is opt-in per service and stays in this browser. Prime asks for Amazon and Prime Video access; the helper only runs on Prime Video routes. Open a fresh player tab after enabling.'
     :'Enable Netflix, Hulu, or Prime Video from Elysium Helper in the browser toolbar.';
    hint.textContent=kind==='watch'
-    ?'Visited sites and title launches are under Opened, never counted as watched. All Activity includes both.'
-    :'Play records launch shortcuts, not the games started inside them.';
+    ?'Positions reflect visible playback on this device. YouTube opens at its observed timestamp; other services manage their own resume. Reopen links from searches are never counted as watched.'
+    :'Play reopens saved launch shortcuts. Game titles, save states and progress are not observed inside external clients.';
    list.replaceChildren();
    count.textContent=events.length?events.length+' recorded '+(events.length===1?'event':'events'):'';
+   if(rouletteActive){paintRoulette();return}
+   if(mode==='resume'){
+    const items=resumeEvents(events,kind).slice(0,12);
+    if(!items.length){message(state.enabled?(kind==='watch'?'Nothing to resume yet. Enable a compatible service and watch a named video.':'No apps launched yet. Select an app from Play.'):'History is paused. Enable recording to begin.');return}
+    list.append(...items.map(resumeLink));return;
+   }
    if(mode==='full'||mode==='opened'){const rows=mode==='opened'?events.filter(e=>e.evidence!=='played'):events;if(rows.length)paintFull(rows);else message(state.enabled?'No matching activity yet.':'History is paused. Enable it to begin recording.');return}
    let cards=groups(events,kind,kind==='watch');
    if(mode==='most')cards.sort((a,b)=>b.count-a.count||b.top.at-a.top.at);
@@ -137,5 +269,5 @@ const HistoryView=(()=>{
   async function update(task){const r=await task;if(r?.ok&&Array.isArray(r.events)){state=r;problem='';render()}else{problem=r?.error||'Can’t reach Elysium Helper. Reload the extension and refresh this tab.';render()}return r}
   render();return {refresh:()=>update(request('history:read')),render};
  }
- return {el,button,request,mount,link,groups};
+ return {el,button,request,mount,link,groups,resumeEvents,resumeLink,resumeURL,partial,detail,roulettePool,roulettePick,rouletteDetail};
 })();

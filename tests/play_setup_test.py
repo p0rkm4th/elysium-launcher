@@ -29,6 +29,7 @@ class PlaySetup(TestCase):
         link.assert_not_called()
 
     def test_missing_flatpak_is_installed_via_fixed_system_manager(self):
+        if os.name=="nt":self.skipTest("Linux path semantics.")
         statuses=[]
         with patch.object(p.shutil, "which", side_effect=[None,"/usr/bin/flatpak"]), \
              patch.object(p.Path, "read_text", return_value='ID=garuda\nID_LIKE=arch'), \
@@ -39,6 +40,7 @@ class PlaySetup(TestCase):
         self.assertIn("Continuing",statuses[-1])
 
     def test_declined_system_prompt_does_not_install_apps(self):
+        if os.name=="nt":self.skipTest("Linux path semantics.")
         statuses=[]
         with patch.object(p.shutil,"which",return_value=None), \
              patch.object(p.Path,"read_text",return_value="ID=arch"), \

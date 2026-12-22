@@ -1,0 +1,50 @@
+import hashlib,io,json,re,socket,subprocess,sys,tempfile,time,unittest,urllib.error,urllib.request,zipfile
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import elysium_update as u
+
+class TestChannelHTTP(unittest.TestCase):
+    def test_actual_http_check_apply_and_restart(self):
+        for channel in ('public','private'):
+            with self.subTest(channel=channel),tempfile.TemporaryDirectory() as d:
+                root=Path(d)/"Elysium-TV";app=root/"Elysium";app.mkdir(parents=True)
+                (root/"elysium-version.txt").write_text("40")
+                (app/"Elysium.html").write_text("private layout" if channel=="private" else "public layout")
+                (app/"fit26.js").write_text("original")
+                (root/"desktop_tools.py").write_text("original native")
+                (app/"setup-profile.js").write_text("user preferences")
+                install=u.Install(root,channel);u.atomic(install.state/"test-revision",b"1")
+                io_zip=io.BytesIO()
+                with zipfile.ZipFile(io_zip,"w") as z:
+                    z.writestr("update.json",json.dumps({"version":40,"channel":channel}))
+                    z.writestr("fit26.js","test revision two")
+                    z.writestr("launcher/desktop_tools.py","test native")
+                data=io_zip.getvalue();file=Path(d)/"package.zip";file.write_bytes(data)
+                with socket.socket() as sk:sk.bind(("127.0.0.1",0));port=sk.getsockname()[1]
+                code=("from pathlib import Path;import elysium_update as u,desktop_tools as d;"
+                      f"u.PORTS[{channel!r}]={port};u.latest_test=lambda c:(2,('https://example.invalid/package',{hashlib.sha256(data).hexdigest()!r},{len(data)}));"
+                      f"u.fetch=lambda url,limit:Path({str(file)!r}).read_bytes();"
+                      f"d.wol_marker=lambda i:None;u.serve(Path({str(root)!r}),{channel!r})")
+                proc=subprocess.Popen([sys.executable,"-B","-c",code],cwd=Path(u.__file__).parent,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                try:
+                    origin=f"http://127.0.0.1:{port}";opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    for _ in range(60):
+                        try:
+                            with opener.open(origin,timeout=.5) as res:page=res.read().decode()
+                            break
+                        except OSError:time.sleep(.1)
+                    else:self.fail("Native update server did not start.")
+                    self.assertIn("v40 · Testing build 1",page)
+                    token=re.search(r'name="token" value="([A-Za-z0-9_-]+)"',page)[1]
+                    def post(path):
+                        with opener.open(urllib.request.Request(origin+path,data=("token="+token).encode(),headers={"Origin":origin}),timeout=4) as res:return res.read().decode()
+                    self.assertIn("Install v40 testing build 2",post("/check"))
+                    self.assertIn("Installed v40 testing build 2",post("/apply"))
+                    proc.wait(timeout=5)
+                    self.assertEqual(install.version,40);self.assertEqual(install.test_revision,2)
+                    self.assertEqual((app/"setup-profile.js").read_text(),"user preferences")
+                    self.assertEqual((app/"fit26.js").read_text(),"test revision two")
+                    self.assertTrue(install.rollback());self.assertEqual(install.test_revision,1)
+                finally:
+                    if proc.poll() is None:proc.terminate();proc.wait(timeout=5)
+if __name__=="__main__":unittest.main()

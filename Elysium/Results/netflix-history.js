@@ -20,14 +20,20 @@ function label(provider){
  }
  return '';
 }
+function checkpoint(s,min=30000){
+ const now=performance.now();
+ if(!s?.eventId||!s.sample||s.updating||now-s.lastUpdate<min||now-s.sample.now>2000)return;
+ s.updating=true;s.lastUpdate=now;
+ chrome.runtime.sendMessage({type:'history:checkpoint',kind:'watch',url:s.url,eventId:s.eventId,position:s.sample.position,duration:s.sample.duration}).then(r=>{
+  if(!r?.ok){s.eventId=null;s.sent=false;s.on=false;s.total=0;s.mark=null;s.check=-Infinity}
+ }).catch(()=>{}).finally(()=>{s.updating=false});
+}
 document.addEventListener('timeupdate',event=>{
  const video=event.target;
  if(!(video instanceof HTMLVideoElement)||video.paused||video.seeking)return;
  const item=route();if(!item||!video.getClientRects().length)return;
- if(!current||current.url!==item.url)current={...item,video,on:false,mark:null,total:0,sent:false,check:-Infinity};
- if(current.video!==video){current.video=video;current.mark=null}
+ if(!current||current.url!==item.url||current.video!==video)current={...item,video,on:false,mark:null,total:0,sent:false,check:-Infinity};
  const s=current;
- if(s.sent)return;
  const now=performance.now();
  if(!s.on){
   if(now-s.check>=15000){s.check=now;chrome.runtime.sendMessage({type:'history:stream-config'}).then(r=>s.on=!!r?.enabled).catch(()=>{})}
@@ -42,19 +48,37 @@ document.addEventListener('timeupdate',event=>{
  const time=video.currentTime;
  if(s.mark){
   const dt=(now-s.mark.now)/1000,step=time-s.mark.time;
-  if(dt>0&&dt<2&&step>0&&step<Math.max(1.2,dt*4))s.total+=Math.min(dt,step);
+  if(dt>0&&dt<2&&step>0&&step<Math.max(1.2,dt*4)){
+   s.total+=Math.min(dt,step);s.sample={position:time,duration:video.duration,now};
+  }
  }
  s.mark={now,time};
+ if(s.sent){
+  // A provider can change episodes while retaining a single player element.
+  // Never checkpoint under a stale title.
+  if(now-s.lastUpdate>=30000){
+   const visibleTitle=label(s.provider);
+   if(!visibleTitle)return;
+   if(visibleTitle!==s.title){current=null;return}
+   checkpoint(s);
+  }
+  return;
+ }
  if(s.total<60){signal('counting');return}
  if(now-(s.lastTitle||0)<2500)return;
  s.lastTitle=now;
  const title=label(s.provider);
  if(!title){signal('no-title');return;}
- s.sent=true;
- chrome.runtime.sendMessage({type:'history:record',kind:'watch',title,url:s.url}).then(r=>{
-  if(r?.ok)signal('saved');
+ s.sent=true;s.title=title;s.lastUpdate=now;
+ const sample=s.sample&&now-s.sample.now<2000?s.sample:null;
+ chrome.runtime.sendMessage({type:'history:record',kind:'watch',title,url:s.url,...(sample?{position:sample.position,duration:sample.duration}:{})}).then(r=>{
+  if(r?.ok){s.eventId=r.eventId;signal('saved')}
   else{s.sent=false;s.on=false;s.total=0;s.mark=null;s.check=-Infinity}
  }).catch(()=>{s.sent=false;s.on=false;s.total=0;s.mark=null});
 },true);
-for(const event of ['visibilitychange','seeking','pause'])document.addEventListener(event,()=>{if(current)current.mark=null},true);
+for(const event of ['visibilitychange','seeking','pause'])document.addEventListener(event,e=>{
+ if(!current)return;
+ if(event==='pause'&&e.target===current.video&&!document.hidden&&label(current.provider)===current.title)checkpoint(current,15000);
+ current.mark=null;current.sample=null;
+},true);
 })();

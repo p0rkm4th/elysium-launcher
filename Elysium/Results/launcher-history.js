@@ -11,9 +11,11 @@
  function active(){return document.getElementById('play')?.getAttribute('aria-pressed')==='true'?'play':document.getElementById('admin')?.getAttribute('aria-pressed')==='true'?'admin':'watch'}
  function cards(){
   mode=active();entry.hidden=mode==='admin';quick.replaceChildren();quick.hidden=true;if(!state||mode==='admin')return;
-  const result=H.groups(state.events,mode,mode==='watch').slice(0,3);
+  const result=H.resumeEvents(state.events,mode).slice(0,3);
   if(!result.length)return;
-  quick.append(H.el('strong','',mode==='watch'?'Recently watched':'Recent launches'),...result.map(x=>H.link(x.top)));
+  const label=mode==='watch'?(result.some(H.partial)?'Continue watching':'Reopen titles'):'Reopen Play apps';
+  quick.setAttribute('aria-label',label);
+  quick.append(H.el('strong','',label),...result.map(H.resumeLink));
   quick.hidden=false;
  }
  async function refresh(){const data=await H.request('history:read');if(data?.ok){state=data;cards()}}
@@ -24,7 +26,12 @@
   modal.replaceChildren();panel=H.mount(modal,active(),{close:()=>modal.close()});modal.showModal();panel.refresh();
   document.dispatchEvent(new Event('elysium:history-visibility'));
  });
- entry.id='elyHistoryEntry';foot.append(entry);document.body.append(modal);
+ entry.id='elyHistoryEntry';entry.setAttribute('aria-label','History');entry.title='History';
+ const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),mark=document.createElementNS(ns,'path');
+ icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');icon.setAttribute('focusable','false');
+ mark.setAttribute('d','M3 12a9 9 0 1 1 3 6.7 M3 12V5 M3 12h7 M12 7v5l3 2');
+ mark.setAttribute('fill','none');mark.setAttribute('stroke','currentColor');mark.setAttribute('stroke-width','1.8');mark.setAttribute('stroke-linecap','round');mark.setAttribute('stroke-linejoin','round');
+ icon.append(mark);entry.replaceChildren(icon);foot.append(entry);document.body.append(modal);
  modal.addEventListener('close',()=>{modal.replaceChildren();entry.focus({preventScroll:true});refresh();document.dispatchEvent(new Event('elysium:history-visibility'))});
  const tabState=new MutationObserver(cards);
  for(const id of ['watch','play','admin']){const tab=document.getElementById(id);if(tab)tabState.observe(tab,{attributes:true,attributeFilter:['aria-pressed']})}
@@ -32,9 +39,16 @@
  function recordPlay(e){
   if(e.defaultPrevented||(e.type==='auxclick'&&e.button!==1))return;
   const a=e.target.closest('a[href]');
-  if(a&&play.contains(a))H.request('history:record',{kind:'play',title:a.textContent.trim(),url:a.href}).then(()=>refresh());
+  if(a&&play.contains(a)&&a.href!=='https://flashpointarchive.org/downloads')H.request('history:record',{kind:'play',title:a.getAttribute('aria-label')||a.textContent.trim(),url:a.href}).then(()=>refresh());
  }
  play.addEventListener('click',recordPlay);play.addEventListener('auxclick',recordPlay);
+ // The verified native link emits this exact event immediately before launch.
+ // Opening the download/setup dialog alone is not recorded as launching Flashpoint.
+ const flashpointLaunch=()=>H.request('history:record',{kind:'play',title:'Flashpoint Infinity',url:'elysium-flashpoint://play'}).then(refresh);
+ document.addEventListener('elysium:flashpoint-launch',flashpointLaunch);
+ document.addEventListener('click',e=>{
+  if(!e.defaultPrevented&&e.target.closest?.('#elyFlashpoint27 a[href="elysium-flashpoint://play"]'))flashpointLaunch();
+ });
  function recordWatch(e){
   if(e.defaultPrevented||(e.type==='auxclick'&&e.button!==1))return;
   const a=e.target.closest('a[href]');if(!a||!watch.contains(a))return;

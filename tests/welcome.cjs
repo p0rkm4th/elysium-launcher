@@ -4,6 +4,17 @@ try{
  const dir=process.argv[2],base='http://127.0.0.1:17660'; const ctx=await b.newContext();const p=await ctx.newPage();
  await p.goto(base+'/welcome');
  await p.getByRole('heading',{name:'Welcome to Elysium'}).waitFor();
+ await p.getByRole('button',{name:'Quick start (recommended)'}).click();
+ await p.getByText('Setup saved.',{exact:false}).waitFor();
+ assert.ok(!fs.existsSync(path.join(dir,'.elysium-welcome.pending')));
+ const quick=fs.readFileSync(path.join(dir,'Elysium/setup-profile.js'),'utf8');
+ assert.ok(quick.includes('abyss')&&!quick.includes('ElysiumFirstRunCalibration'));
+ assert.ok(!quick.includes('Lab Dashboard'));
+ // Reset only the CI fixture for the optional custom-flow regression.
+ fs.writeFileSync(path.join(dir,'Elysium/setup-profile.js'),'window.ElysiumSetup = null;\n');
+ fs.writeFileSync(path.join(dir,'.elysium-welcome.pending'),'');
+ await p.goto(base+'/welcome');
+
  await p.getByLabel('Default theme').selectOption('seafoam');
  await p.getByRole('checkbox',{name:'Enable the optional Work tab'}).check();
  await p.getByRole('checkbox',{name:'Prepare Elysium Helper and open Brave Extensions'}).check();
@@ -18,6 +29,7 @@ try{
  await p.getByText('Brave Extensions opened; load the folder shown below.',{exact:false}).waitFor();
  const main=await ctx.newPage();await main.goto(pathToFileURL(path.join(dir,'Elysium/Elysium.html')).href);
  assert.equal(await main.locator('body').getAttribute('data-theme'),'seafoam');
+ await main.getByRole('dialog',{name:'TV and controller calibration'}).getByRole('button',{name:'Save',exact:true}).click();
  await main.locator('#admin').click();
  assert.equal(await main.getByRole('link',{name:'Lab Dashboard',exact:true}).getAttribute('href'),'https://lab.example.test:8443/web');
  assert.equal(await p.getByRole('button',{name:'Finish setup and open Elysium'}).count(),0);

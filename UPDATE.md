@@ -1,5 +1,12 @@
 # Elysium Updates (Windows and Linux)
 
+## v40 testing channel
+
+[The testing branch](https://github.com/p0rkm4th/elysium-launcher/tree/v40-testing) stays at app version 40. Run setup from its extracted ZIP once to enroll an existing or new installation. Later select Check for updates to install numbered test builds. Test packages are fetched from an immutable GitHub branch commit and checked against its manifest SHA-256 and edition; they cannot enter the stable-release feed. A newer stable installer can leave testing during a normal in-place update.
+
+Rerunning the matching setup repairs missing or damaged bundled app files, including the shared Helper, without moving the launcher or browser profile. Private-only layout, artwork, manifest and pairing files are never replaced by public setup. If a private-only file is damaged, use its original personal ZIP. Backups of replaced files stay in the existing install. Reload the existing Helper rather than removing it.
+
+
 Use `Open-Elysium-Windows.cmd` on Windows or `open-elysium-linux.sh` on Linux, then select **Settings → Check for updates**. Python 3.9+ is required only for updates (on Windows, install Python with the Python Launcher, `py`/`pyw`). Opening the HTML directly still works, but does not start the updater. If the updater page stops responding after an hour, reopen Elysium using the launcher.
 
 Check GitHub, then confirm the offered version. After installing, reload the existing Elysium tab. If an update includes Helper files, reload the existing unpacked extension from the browser’s extension manager. Do not remove or reinstall the extension to update it.
