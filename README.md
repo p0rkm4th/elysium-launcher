@@ -2,11 +2,19 @@
 A local, couch-friendly Windows and Linux launcher for Watch, Play and an optional Work tab.
 No server, account, telemetry, or package install is needed to open the launcher.
 
-## v40 testing (opt-in only)
+## Elysium v41
 
-The public stable release is still v40. Test builds retain that app version and have a separate numbered test revision. [Download the v40 testing ZIP](https://github.com/p0rkm4th/elysium-launcher/archive/refs/heads/v40-testing.zip). Extract it and run **Setup-Elysium-Windows.cmd** or `bash Setup-Elysium-Linux.sh`. This is the one-time opt-in; it also updates your existing install in place. Thereafter **Settings → Check for updates** reads the testing branch, verifies the package hash and edition, and installs newer test revisions without changing your profile. Both public and personal installations keep their own configuration. If both folders exist, setup targets Elysium-TV; use the Linux script with `--personal-folder` or Python `install-public.py --personal-folder` on Windows for the alternate folder.
+The official stable release includes the entire v40 testing series: controller-friendly
+layouts, theme and texture workshop, Idle Studio, configurable streaming, watch/play
+history, local gaming, couch and phone controls, launcher recovery and performance
+improvements. [Release notes and downloads](https://github.com/p0rkm4th/elysium-launcher/releases/tag/v41).
 
-Reload your existing Elysium Helper in Brave when prompted. Do not uninstall it: that may remove its history. First-time extension installation still requires Brave's own approval. Test builds are not stable releases and stable users never see them automatically.
+Existing stable v40 installations use **Settings → Check for updates**.
+Existing v40 testing users first install test build 20 (the stable-transition
+updater), then check again and install v41. Both preserve the existing install
+path, browser profile, private Work configuration and customized assets.
+Alternatively use the v41 source setup to update in place. Reload the existing
+Helper if prompted; do not remove it. Both editions are supported.
 
 ## Quick install
 
@@ -399,7 +407,7 @@ background or additional rendering loop.
 
 **Layout controls:** XMB uses Left/Right to change visible categories and Up/Down to browse apps, restoring focus per category. On a widescreen Dashboard, Left from the first app column enters the category rail, Up/Down selects categories, and Right returns to the apps. In Workstation Dock, Right at a row edge enters the side dock, Left returns to the selected app, and Up/Down traverses the dock. Tablet paging remains unchanged. Native updates restart the local helper after releasing its socket; if a previous build left localhost offline, reopen the Elysium launcher once.
 
-### Idle Studio (v40 test builds)
+### Idle Studio (v41)
 
 Open **Settings → Idle Studio · Screensavers & art**, choose a scene, and select
 **Preview selected idle scene**. The selection is independent of your launcher theme.
@@ -465,7 +473,7 @@ and refreshes the current Elysium tab. If Brave has disabled the extension,
 enable it in Browser extensions first; the website cannot override a
 browser extension permission or installation decision.
 
-### Startup recovery (v40 test build 19)
+### Startup recovery (v41)
 
 Open Elysium with the installed launcher. A healthy local helper is reused;
 if a new helper fails to start, a bounded retry handles transient socket

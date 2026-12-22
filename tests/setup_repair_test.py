@@ -1,7 +1,7 @@
 from pathlib import Path
 from unittest import TestCase,main
 from unittest.mock import patch
-import json,shutil,tempfile,sys
+import json,re,shutil,tempfile,sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import setup_repair as r
 from elysium_update import Install
@@ -14,6 +14,7 @@ class Repair(TestCase):
         for name in r.paths("public")- {r.VERSION_MARKER,r.TEST_MARKER}:
             target=self.source/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(real/name,target)
         (self.source/"elysium-version.txt").write_text("40\n")
+        p=self.source/"Elysium/glance-palette.js";p.write_text(re.sub(r"^const ELYSIUM_BUILD = [0-9]+;$","const ELYSIUM_BUILD = 40;",p.read_text(encoding="utf-8"),flags=re.M),encoding="utf-8")
         self.dest=self.base/"Elysium-TV";shutil.copytree(self.source,self.dest)
         (self.dest/"Elysium/setup-profile.js").write_text("user profile")
         (self.dest/"Elysium/custom-wallpaper.webp").write_bytes(b"private artwork")
@@ -56,6 +57,12 @@ class Repair(TestCase):
         self.assertEqual((self.app/"private26.js").read_text(),"private app")
         (self.source/"elysium-test-build.txt").unlink()
         self.assertIn("testing channel",r.repair(self.dest,self.source,"private"))
+        (self.source/"elysium-version.txt").write_text("41")
+        p=self.source/"Elysium/glance-palette.js";p.write_text(p.read_text(encoding="utf-8").replace("const ELYSIUM_BUILD = 40;","const ELYSIUM_BUILD = 41;"),encoding="utf-8")
+        self.assertIn("Updated",r.repair(self.dest,self.source,"private"))
+        self.assertEqual(Install(self.dest,"private").version,41)
+        self.assertIsNone(Install(self.dest,"private").test_revision)
+        self.assertEqual((self.app/"Results/manifest.json").read_text(),content)
     def test_rollback_after_error_restores_missing_files_and_version(self):
         a=self.app/"launcher.js";a.write_text("old")
         b=self.app/"Results/history.css";b.unlink()

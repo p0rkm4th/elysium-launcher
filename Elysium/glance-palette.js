@@ -703,7 +703,7 @@ if(document.body)attachWallpaperSources37();
 
 // The shared app file travels with every update, including browser-only
 // updates. Rollback restores this file along with the rest of the app.
-const ELYSIUM_BUILD = 40;
+const ELYSIUM_BUILD = 41;
 function attachAbout(){
  const publicSettings=document.querySelector('#settings #settingsContent');
  const privateSettings=document.querySelector('#adminSettings');

@@ -16,7 +16,7 @@ class Installer(TestCase):
             root=Path(t);source=root/"source";app=source/"Elysium";results=app/"Results";results.mkdir(parents=True)
             for name in m.setup_repair.paths("public")- {m.setup_repair.VERSION_MARKER,m.setup_repair.TEST_MARKER}:
                 path=source/name;path.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(m.ROOT/name,path)
-            (source/"elysium-version.txt").write_text("40\n")
+            (source/"elysium-version.txt").write_text((m.ROOT/"elysium-version.txt").read_text())
             home=root/"home";home.mkdir()
             with patch.object(m,"ROOT",source),patch.object(Path,"home",return_value=home),patch.object(m,"ensure_brave"),patch.object(m.subprocess,"run"),patch.object(sys,"argv",["install-public.py","--no-open"]):
                 m.main()
