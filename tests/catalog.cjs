@@ -4,7 +4,7 @@ try{
  for(const [width,height] of [[390,720],[1280,720],[3840,2160]]){
   const p=await b.newPage({viewport:{width,height}}), e=[];p.on('pageerror',x=>e.push(x.message));
   await p.goto(pathToFileURL(path.resolve('Elysium/Elysium.html')).href);
-  assert.equal(await p.locator('#tiles .tileGlyph36').count(),10);
+  assert.equal(await p.locator('#tiles .tileGlyph36').count(),11);
   await p.locator('#play').click();
   assert.equal(await p.locator('#games .tileGlyph36').count(),9);
   assert.equal(await p.locator('#games img[alt=""]').count(),1);

@@ -15,7 +15,7 @@ button,input,select{font:inherit;color:inherit;background:var(--glass26);border:
 button{cursor:pointer}
 main :is(nav,footer,#search) button{display:grid;place-items:center;width:var(--tap25);height:var(--tap25);flex:none;padding:0;border-radius:calc(.24 * var(--tap25));font-size:0}
 main :is(nav,footer,#search) button svg{width:calc(.5 * var(--tap25));height:calc(.5 * var(--tap25));pointer-events:none}
-#elyHistoryEntry::before{content:'↶';font-size:calc(var(--tap25)*.55);line-height:1}
+#elyHistoryEntry::before,#elyHistoryEntry::after{content:none!important;display:none!important}
 button[aria-pressed=true]{background:var(--glassHi26);border-color:var(--ice)}
 #search{margin:0 auto;width:min(100%,max(540px,58vw));display:grid;grid-template-columns:var(--tap25) minmax(0,1fr) var(--tap25);gap:var(--gap25)}
 #term{height:var(--tap25);font-size:var(--type);padding-inline:1em;background:#132138a8}

@@ -1897,17 +1897,18 @@ if(document.body)attachTVControlsNext();
  if(personal&&typeof switchView==='function'){const old=switchView;switchView=function(view,...args){if(view===false&&dlg.open){dlg.close();return}return old.call(this,view,...args)}}
 })();
 
-// Backward-compatible replacement of the legacy personal default Peacock tile.
+// Preserve the legacy personal default Peacock tile and add Channel Surfer.
 // Custom shortcuts (even Peacock or Channel Surfer) and all history/usage keys
 // remain intact. The original default is constructed by v17 before this script.
 (()=>{
  const grid=document.getElementById('tiles');
  if(!grid||!document.getElementById('adminSettings'))return;
  const mount=()=>{
-  for(const a of Array.from(grid.children)){
-   if(!a.matches('a.peacock17[data-service="peacock"]:not([data-custom])')||
-      a.getAttribute('href')!=='https://www.peacocktv.com/watch/home')continue;
-   a.classList.remove('peacock17');a.classList.add('channelSurferNext');
+  const peacock=grid.querySelector('a.peacock17[data-service="peacock"]:not([data-custom])');
+  if(!peacock)return;
+  peacock.title='Peacock';peacock.setAttribute('aria-label','Peacock');
+  if(!grid.querySelector('a.channelSurferNext:not([data-custom])')){
+   const a=peacock.cloneNode(false);a.classList.remove('peacock17');a.classList.add('channelSurferNext');
    a.dataset.service='channelsurfer';a.href='https://channelsurfer.tv/';
    a.title='Channel Surfer';a.setAttribute('aria-label','Channel Surfer');
    a.style.setProperty('--bg','#20596a');
@@ -1921,6 +1922,13 @@ if(document.body)attachTVControlsNext();
    path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.55');
    path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');
    svg.append(path);icon.append(svg);a.replaceChildren(icon,document.createTextNode('Channel Surfer'));
+   grid.insertBefore(a,peacock);
+  }
+  // When tablet pages are in use, keep the restored default at the start of page two.
+  if(!document.body.dataset.elysiumLayout||document.body.dataset.elysiumLayout==='tablet'){
+   const rest=[...grid.children].filter(e=>e!==peacock&&!e.hidden&&e.matches('a,button,.ytwrap'));
+   const before=rest[10]||null;const pos=[...grid.children].filter(e=>!e.hidden&&e.matches('a,button,.ytwrap')).indexOf(peacock);
+   if(pos!==Math.min(10,rest.length))grid.insertBefore(peacock,before);
   }
  };
  mount();new MutationObserver(mount).observe(grid,{childList:true});
@@ -2128,3 +2136,6 @@ if(document.body)attachTVControlsNext();
  }
  if(personal)new MutationObserver(mount).observe(settings,{childList:true,subtree:true});mount();
 })();
+
+// One centered Watch/Play History glyph, including legacy personal skins.
+(()=>{const css=document.createElement('style');css.textContent='#elyHistoryEntry{display:grid!important;place-items:center!important;padding:0!important}#elyHistoryEntry[hidden]{display:none!important}#elyHistoryEntry::before,#elyHistoryEntry::after{content:none!important;display:none!important}#elyHistoryEntry>svg{grid-area:1/1;width:clamp(18px,2vw,30px)!important;height:clamp(18px,2vw,30px)!important}';document.head.append(css)})();

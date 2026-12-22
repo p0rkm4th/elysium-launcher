@@ -74,3 +74,5 @@ html.ehPopupShell body.ehPopup{box-sizing:border-box;width:390px;max-width:none;
 body[data-texture37]:not([data-texture37="dark-aero"]) .ehRouletteResult{border-color:var(--s37-edge,var(--aeroEdge));border-radius:var(--s37-radius,10px);background:var(--s37-face,var(--aeroControl));box-shadow:var(--s37-inset,none)}
 body[data-texture37]:not([data-texture37="dark-aero"]) .ehRouletteLaunch{border-color:var(--s37-edge,var(--aeroEdge));border-radius:var(--s37-radius,10px);background:var(--s37-face,var(--aeroSelected));box-shadow:var(--s37-inset,none)}
 @media(max-width:650px){.ehRoulette .ehControls button{min-width:0;flex:1 1 40%}.ehRouletteResult{padding:12px}}
+
+#elyHistoryEntry::before,#elyHistoryEntry::after{content:none!important;display:none!important}

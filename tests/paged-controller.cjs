@@ -14,8 +14,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await grid.locator('>:visible').nth(4).focus();
   async function press(i){await p.evaluate(i=>Object.assign(window.trialPad.buttons[i],{pressed:true,value:1}),i);await p.waitForTimeout(160);await p.evaluate(i=>Object.assign(window.trialPad.buttons[i],{pressed:false,value:0}),i);await p.waitForTimeout(130)}
   await press(15);await p.waitForFunction(()=>document.querySelector('#adminTiles').dataset.elyPage==='2');
-  assert.equal(await grid.locator('>:visible').count(),7);
-  assert.equal(await grid.locator('>:visible').first().evaluate(e=>e===document.activeElement),true);
+  assert.equal(await grid.locator('>:visible').count(),10);
+  assert.equal(await grid.evaluate(g=>{const e=document.activeElement;return g.contains(e)&&e.style.gridRowStart==='1'&&e.style.gridColumnStart==='1'}),true);
   await press(14);await p.waitForFunction(()=>document.querySelector('#adminTiles').dataset.elyPage==='1');
   assert.equal(await grid.locator('>:visible').nth(4).evaluate(e=>e===document.activeElement),true);
   await p.evaluate(()=>document.dispatchEvent(new CustomEvent('elysium:set-layout',{detail:'xmb'})));

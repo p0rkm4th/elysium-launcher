@@ -394,6 +394,10 @@ function makeTile(data){
  if(data.id==='flashpoint'){
   mark.dataset.playBrand='flashpoint';
   const img=node('img');img.src='icons/brands/flashpoint.svg';img.alt='';img.decoding='async';mark.replaceChildren(img);
+ }else if(data.id==='peacock'){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 120 50');svg.setAttribute('class','tileGlyph36');svg.setAttribute('aria-hidden','true');
+  const word=document.createElementNS(svg.namespaceURI,'text');word.setAttribute('x','60');word.setAttribute('y','26');word.setAttribute('text-anchor','middle');word.setAttribute('fill','#fff');word.setAttribute('font-size','25');word.setAttribute('font-weight','750');word.textContent='peacock';svg.append(word);
+  ['#f9d949','#f59b42','#f05756','#a971e2','#438deb','#43cc99'].forEach((color,i)=>{const c=document.createElementNS(svg.namespaceURI,'circle');c.setAttribute('cx',String(35+i*10));c.setAttribute('cy','37');c.setAttribute('r','3.4');c.setAttribute('fill',color);svg.append(c)});mark.replaceChildren(svg);
  }else {
   const id=({yt:'youtube',music:'applemusic',apple:'appletv',hbo:'max'})[data.id]||data.id;
   const path=id&&Object.hasOwn(APP_GLYPHS,id)?APP_GLYPHS[id]:(workIcon&&Object.hasOwn(WORK_GLYPHS,workIcon)?WORK_GLYPHS[workIcon][1]:null);
@@ -410,6 +414,9 @@ function render(id){
  if(id==='work')for(const [name,url] of Object.entries(tab(id).slots||{}))if(url&&!extras.some(x=>x.name===name&&x.url===url))extras.push({name,url,kind:'node'});
  const items=[...seed,...extras.filter(x=>!x.hidden)];
  const sorted=items.map((x,i)=>[x,i]).sort((a,b)=>(Number(usage[b[0].name])||0)-(Number(usage[a[0].name])||0)||a[1]-b[1]);
+ if(id==='watch'&&(!document.body.dataset.elysiumLayout||document.body.dataset.elysiumLayout==='tablet')){
+  const at=sorted.findIndex(([x])=>x.builtin&&x.id==='peacock');if(at>=0)sorted.splice(Math.min(10,sorted.length-1),0,sorted.splice(at,1)[0]);
+ }
  grids[id].replaceChildren(...sorted.map(([x])=>makeTile(x)));
  if(!items.length){const empty=btn('Add a Work shortcut',()=>openSettings('work'));empty.classList.add('empty26');grids[id].append(empty)}
 }

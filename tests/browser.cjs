@@ -15,7 +15,7 @@ const stamp=Date.now(),mock=[
    p.on('pageerror',e=>issues.push(e.message));p.on('console',m=>{if(m.type()==='error')issues.push(m.text())});
    await p.goto(uri);
    await p.getByRole('link',{name:'Netflix',exact:true}).waitFor();
-   assert.equal(await p.locator('#tiles>a').count(),10);
+   assert.equal(await p.locator('#tiles>a').count(),11);
    assert.equal(await p.getByRole('button',{name:'Work',exact:true}).count(),0);
    await p.getByRole('button',{name:'Play',exact:true}).click();
    assert.equal(await p.locator('#games>a').count(),10);

@@ -9,5 +9,5 @@ assert.equal(restored.settings.theme,'obsidian');
 for(const url of ['javascript:alert(1)','file:///tmp/nope','https://name:password@example.test'])assert.equal(P.url(url),'');
 assert.throws(()=>P.decode({format:'elysium.tabs',version:1,tabs:[{id:'work',shortcuts:[{name:'test',url:'javascript:alert(1)'}]}]}));
 const work=restored.tabs[2];assert.deepEqual(P.parse(JSON.stringify(P.decode(restored))).tabs[2],work);
-assert.equal(P.BUILTIN.watch.length,10);assert.equal(P.BUILTIN.play.length,10);
+assert.equal(P.BUILTIN.watch.length,11);assert.equal(P.BUILTIN.play.length,10);
 console.log('PASS: isolated tab restore, credential rejection, safe URL data, default inventory');

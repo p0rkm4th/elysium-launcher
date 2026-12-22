@@ -8,7 +8,7 @@ async function snapshot(page,tab){
  return page.locator('#'+id).evaluate(g=>{
    const rect=e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.width,r.height,r.right,r.bottom]};
    return {grid:rect(g),pattern:g.dataset.rowLengths28,size:parseFloat(getComputedStyle(g).getPropertyValue('--i26')),overflow:[g.scrollWidth-g.clientWidth,g.scrollHeight-g.clientHeight],
-   tiles:[...g.children].filter(x=>x.getClientRects().length).map(e=>{
+   tiles:[...g.children].filter(x=>x.getClientRects().length).sort((a,b)=>Number(a.style.gridRowStart)-Number(b.style.gridRowStart)||Number(a.style.gridColumnStart)-Number(b.style.gridColumnStart)).map(e=>{
     const icon=e.matches('.ytwrap')?e.querySelector('a').firstElementChild:e.firstElementChild;
     return rect(icon);
    })};
@@ -80,7 +80,7 @@ try{
    if(width>=1100)assert.equal(work.pattern,'5,5');
    await p.locator('#adminTiles>*:visible').first().focus();await p.keyboard.press('PageDown');
    await p.waitForFunction(()=>document.querySelector('#adminTiles').dataset.elyPage==='2');
-   check(await snapshot(p,'admin'),7);
+   check(await snapshot(p,'admin'),10);
    await p.keyboard.press('PageUp');await p.waitForFunction(()=>document.querySelector('#adminTiles').dataset.elyPage==='1');
    console.log('PASS',privateEdition?'private':'sanitized',width+'x'+height,'Watch',watch.pattern,'Play',play.pattern,'Work',work.pattern);
  }
@@ -94,11 +94,11 @@ try{
  check(await snapshot(p,'admin'),10);
  for(let i=0;i<3;i++)await p.locator('#adminView .elyPagerNext').getByRole('button',{name:'Next app page'}).click();
  await p.waitForFunction(()=>document.querySelector('#adminTiles').dataset.elyPage==='4');
- check(await snapshot(p,'admin'),5);
+ check(await snapshot(p,'admin'),10);
  assert.ok(await p.locator('#adminTiles>*').last().isVisible());
  await p.setViewportSize({width:1920,height:1080});
  await navigate(p,'watch');
- await p.locator('#tiles').evaluate(g=>g.lastElementChild.remove());
+ await p.locator('#tiles').evaluate(g=>{g.lastElementChild.remove();g.lastElementChild.remove()});
  await p.waitForFunction(()=>document.querySelector('#tiles').dataset.rowLengths28==='5,4');
  check(await snapshot(p,'watch'),9);
  assert.deepEqual(errors,[]);

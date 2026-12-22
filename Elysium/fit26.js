@@ -66,6 +66,7 @@ style.textContent=`
  [data-ely-page-hidden]{display:none!important}
  .elyPagerNext{display:flex;flex:none!important;align-items:center;justify-content:center;gap:clamp(6px,1.2vmin,14px);align-self:center;max-width:100%;margin:0 auto;padding:3px 6px;border:1px solid var(--aeroEdge,#9edbef55);border-radius:12px;background:linear-gradient(150deg,#ffffff15,transparent 70%);font-size:clamp(12px,1.45vmin,20px);color:var(--aeroInk,#f1f8ff)}
  .elyPagerNext[hidden]{display:none!important}
+ .elyPagerNext[data-ely-pager-placeholder]{visibility:hidden!important;pointer-events:none}
  .elyPagerNext button{min-width:clamp(38px,5vmin,62px);min-height:clamp(30px,4.1vmin,46px);font-size:clamp(16px,2vmin,24px);padding:3px 10px;border-radius:8px;border:1px solid var(--aeroEdge,#a5dcf466);background:linear-gradient(#ffffff25,#ffffff05 49%,#0003 50%,#0002);color:inherit}
  .elyPagerNext button:disabled{opacity:.38}
  .elyPagerNext button:focus-visible{outline:2px solid var(--ice,#b0e7f0)!important;outline-offset:-3px!important}
@@ -94,9 +95,19 @@ function fit(grid,kind){
   logical=all;pageCount=tablet()?Math.max(1,Math.ceil(all.length/10)):1;
   page=Math.max(0,Math.min(pageCount-1,page));
   shown=tablet()?all.slice(page*10,page*10+10):all;
+  // A short final page starts with its own titles and borrows the beginning
+  // of the preceding page for the remaining slots. Reuse real nodes so links,
+  // usage/history handlers and YouTube controls keep their identities.
+  if(tablet()&&page>0&&shown.length<10)shown=shown.concat(all.slice((page-1)*10,(page-1)*10+10-shown.length));
   const set=new Set(shown);for(const e of grid.children)e.toggleAttribute('data-ely-page-hidden',tablet()&&all.includes(e)&&!set.has(e));
-  const hide=!tablet()||pageCount<=1||!grid.getClientRects().length||!!grid.closest('[hidden]');
+  // Reserve the matching page-control height on Watch/Play when either has
+  // pagination, so a full ten-tile page still uses identical TV-sized cells.
+  const peer=kind==='watch'?document.getElementById('games'):kind==='play'?document.getElementById('tiles'):null;
+  const reserve=!!peer&&[...peer.children].filter(e=>!e.hidden&&e.matches('a,button,.ytwrap')).length>10;
+  const hide=!tablet()||(!reserve&&pageCount<=1)||!grid.getClientRects().length||!!grid.closest('[hidden]');
   if(pager.hidden!==hide)pager.hidden=hide;
+  pager.toggleAttribute('data-ely-pager-placeholder',!hide&&pageCount<=1);
+  if(pageCount<=1)pager.setAttribute('aria-hidden','true');else pager.removeAttribute('aria-hidden');
   const text='Page '+(page+1)+' of '+pageCount;if(label.textContent!==text)label.textContent=text;
   if(prev.disabled!==(page===0))prev.disabled=page===0;if(next.disabled!==(page===pageCount-1))next.disabled=page===pageCount-1;
   for(const [name,value] of Object.entries({elyPage:page+1,elyPageCount:pageCount,elyPageVisible:shown.length}))if(grid.dataset[name]!==String(value))grid.dataset[name]=String(value);

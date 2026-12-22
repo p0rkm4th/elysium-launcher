@@ -30,6 +30,10 @@ const events=[
    assert.equal(await shelf.getByRole('link',{name:/Clip episode/}).getAttribute('href'),'https://www.youtube.com/watch?v=1a2b3c4d5e6&t=99');
    assert.equal(await shelf.getByRole('link',{name:/A film/}).getAttribute('href'),'https://www.netflix.com/watch/1234');
    assert.equal(await shelf.getByText('Netflix',{exact:true}).count(),0); // app opens do not create Watch resume cards
+   const badge=p.locator('#elyHistoryEntry');
+   assert.equal(await badge.locator('svg').count(),1);
+   assert.equal(await badge.evaluate(e=>getComputedStyle(e,'::before').content),'none');
+   assert.equal(await badge.evaluate(e=>getComputedStyle(e,'::after').content),'none');
    await p.locator('#elyHistoryEntry').click();
    const openLink=p.locator('#elyHistoryDialog').getByRole('link',{name:/An open-web episode.*Reopen link.*playback not observed/});await openLink.waitFor();
    assert.equal(await openLink.getAttribute('href'),'https://example.com/episodes/4');

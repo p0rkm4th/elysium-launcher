@@ -143,14 +143,12 @@ For Windows, see [Windows setup](WINDOWS.md). Elysium does not bundle Flashpoint
 
 ### App grid
 
-Channel Surfer replaces Peacock in the default Watch catalog, with a retro TV
-guide shortcut. An existing custom Peacock link or watch history is not
-removed. Custom Channel Surfer lineups are managed by the external service.
+Channel Surfer and Peacock coexist in the default Watch catalog. Peacock starts the second Tablet page; prior custom Peacock links and watch history are preserved. Custom Channel Surfer lineups are managed by the external service.
 
 The default Tablet layout uses at most five columns and two rows on a TV.
 Every page contains at most ten apps, in usage order. Larger catalogs have
 left/right page arrows, Page Up/Down, touch swipes, and D-pad navigation across
-row edges. A final partial page is balanced and centered. Narrow viewports use
+row edges. A final partial page appends apps from the preceding page to fill ten slots, without cloning the underlying apps or usage/history entries. Narrow viewports use
 a responsive arrangement; extremely short windows can still scroll within a
 page. XMB, Dashboard and Workstation Dock retain their own uncapped layouts.
 The grid responds to window size without polling.
