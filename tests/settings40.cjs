@@ -21,6 +21,9 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict'),fs=
     await q.getByText('Stylesheet restored.',{exact:false}).waitFor();
    }
    await q.getByText('All manifest-referenced files are present.').waitFor();
+   assert.ok((await q.locator('#helperFolder').inputValue()).endsWith('Results'));
+   await q.getByRole('button',{name:'Copy Helper folder'}).click();
+   await q.getByText(/Folder (copied|selected)/).waitFor();
    await q.getByRole('button',{name:'Open Brave Extensions'}).click();
    await q.getByText('Brave Extensions opened.',{exact:true}).waitFor();
    for(let n=0;n<15&&!fs.existsSync(path.join(root,'home/brave-proof'));n++)await new Promise(r=>setTimeout(r,100));

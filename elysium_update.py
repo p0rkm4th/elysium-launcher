@@ -699,7 +699,8 @@ def serve(root, channel):
                 undo=""
                 try:
                     folder,missing=extension_status(install)
-                    main=(f'<p>Load the Elysium Helper folder: <code>{html.escape(str(folder))}</code></p>'
+                    main=(f'<label for="helperFolder">Load the Elysium Helper folder:</label><input id="helperFolder" readonly value="{html.escape(str(folder),quote=True)}">'
+                          '<button type="button" id="copyHelperFolder">Copy Helper folder</button><p id="copyHelperStatus" role="status"></p>'
                           '<p><strong>Already installed?</strong> Open Brave Extensions, find Elysium Helper, and select its circular Reload button. Do not remove it: Reload retains local history and permissions.</p>'
                           '<p><strong>First-time setup?</strong> Enable Developer mode, select Load unpacked, and choose the folder above. Then enable Allow access to file URLs in Details. Brave requires these approvals.</p>')
                     if missing:
@@ -781,6 +782,9 @@ def serve(root, channel):
                 if install.test_revision is not None:display_version+=" · Testing build "+str(install.test_revision)
             except (ValueError,OSError):display_version="Version unavailable"
             visual=desktop_tools.dashboard_look_css(chosen_dashboard_look) if htpc or remote_play else ""
+            extension_js=(f'<script nonce="{nonce}">'+"""
+            (()=>{const b=document.getElementById('copyHelperFolder'),p=document.getElementById('helperFolder'),s=document.getElementById('copyHelperStatus');if(!b||!p||!s)return;b.onclick=async()=>{try{await navigator.clipboard.writeText(p.value);s.textContent='Folder copied. Paste it in the Load unpacked dialog.'}catch{p.focus();p.select();s.textContent='Folder selected. Press Ctrl+C, then paste it in the Load unpacked dialog.'}}})()
+            """+'</script>') if extensions else ''
             body = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">{refresh}'
                     f'<title>{heading}</title><style>:root{{--accent:#{accent};color-scheme:dark}}'
                     'body{background:radial-gradient(ellipse at 72% -15%,#1e344e 0,transparent 56%),#080d16;'
@@ -799,12 +803,12 @@ def serve(root, channel):
                     f'<main><h1>{heading}</h1><p>{label} · {display_version}</p>'
                     f'<p>Install: {html.escape(str(install.root))}</p>'
                     f'<p role="status">{html.escape(message)}</p>{main}{undo}'
-                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint or extensions or uninstall or remote or telemetry or repair or couch or wol or appliance or library or htpc or remote_play) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>' + (f'<script nonce="{nonce}">'+"""(()=>{const b=document.getElementById('couchReturn');b.onclick=()=>window.close();let t=0,last=-1;function tick(){clearTimeout(t);if(document.hidden||!document.hasFocus()){last=-1;return}let p;try{p=[...(navigator.getGamepads?.()||[])].find(p=>p?.connected&&p.mapping==='standard')}catch{}if(!p)return;const a=[12,13,14,15,0,1].findIndex(i=>p.buttons[i]?.pressed);if(a>=0&&a!==last){const nodes=[...document.querySelectorAll('button,select,a[href],input:not([type=hidden])')];const i=nodes.indexOf(document.activeElement);if(a<4){if(document.activeElement.matches('select')&&a<2){const s=document.activeElement;s.selectedIndex=Math.max(0,Math.min(s.options.length-1,s.selectedIndex+(a===0?-1:1)))}else nodes[(Math.max(0,i)+(a===0||a===2?-1:1)+nodes.length)%nodes.length]?.focus()}else if(a===4){document.activeElement.click()}else window.close()}last=a;t=setTimeout(tick,100)}for(const e of ['gamepadconnected','gamepaddisconnected','focus','blur'])addEventListener(e,tick);document.addEventListener('visibilitychange',tick);tick()})()"""+"</script>" if couch or library or htpc or remote_play else "")).encode()
+                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint or extensions or uninstall or remote or telemetry or repair or couch or wol or appliance or library or htpc or remote_play) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>' + (f'<script nonce="{nonce}">'+"""(()=>{const b=document.getElementById('couchReturn');b.onclick=()=>window.close();let t=0,last=-1;function tick(){clearTimeout(t);if(document.hidden||!document.hasFocus()){last=-1;return}let p;try{p=[...(navigator.getGamepads?.()||[])].find(p=>p?.connected&&p.mapping==='standard')}catch{}if(!p)return;const a=[12,13,14,15,0,1].findIndex(i=>p.buttons[i]?.pressed);if(a>=0&&a!==last){const nodes=[...document.querySelectorAll('button,select,a[href],input:not([type=hidden])')];const i=nodes.indexOf(document.activeElement);if(a<4){if(document.activeElement.matches('select')&&a<2){const s=document.activeElement;s.selectedIndex=Math.max(0,Math.min(s.options.length-1,s.selectedIndex+(a===0?-1:1)))}else nodes[(Math.max(0,i)+(a===0||a===2?-1:1)+nodes.length)%nodes.length]?.focus()}else if(a===4){document.activeElement.click()}else window.close()}last=a;t=setTimeout(tick,100)}for(const e of ['gamepadconnected','gamepaddisconnected','focus','blur'])addEventListener(e,tick);document.addEventListener('visibilitychange',tick);tick()})()"""+"</script>" if couch or library or htpc or remote_play else "") + extension_js).encode()
             self.send_response(code)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                          ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
                          ("Referrer-Policy", "same-origin"), ("Content-Security-Policy",
-                          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" + (f"; script-src 'nonce-{nonce}'" if couch or library or htpc or remote_play else ""))):
+                          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" + (f"; script-src 'nonce-{nonce}'" if couch or library or htpc or remote_play or extensions else ""))):
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
