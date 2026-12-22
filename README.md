@@ -130,9 +130,11 @@ For layout and launcher checks, install Playwright in your test environment,
 then run `node tests/browser.cjs /path/to/installed/Elysium`.
 The browser test uses local fixtures, not a streaming login.
 
-Play has a separate search bar for ROM-hack patches, homebrew releases, and
-emulator documentation. It points to project and catalog pages; it does not
-fetch game files or alter Watch history.
+Play has a separate search bar for full-game ROMs and ROM hacks, with dedicated
+Full game ROMs, ROM hacks, Homebrew and Emulator guides filters. The first two
+combined/full-game searches cover the wider web, not only patch communities.
+Results link to resource pages; Elysium does not fetch game files or alter Watch
+history. Use downloads you are authorized to obtain.
 
 **JoTo Party** opens its official free TV game lobby. Guests scan the on-screen
 QR code and join from their phones. **Flashpoint** opens a launcher card.

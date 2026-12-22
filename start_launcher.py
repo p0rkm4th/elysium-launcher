@@ -14,7 +14,7 @@ from urllib.request import build_opener,ProxyHandler,Request
 from urllib.parse import urlencode
 
 from elysium_update import PORTS, regular
-from desktop_tools import find_brave,extend_home_overlay_manifest,extend_private_watch_results,register_helper_protocol,helper_protocol_scheme
+from desktop_tools import find_brave,extend_home_overlay_manifest,extend_private_watch_results,extend_private_rom_search,register_helper_protocol,helper_protocol_scheme
 
 ROOT=Path(__file__).resolve().parent
 
@@ -114,6 +114,8 @@ def main():
         except (OSError,ValueError,TypeError) as err:print("Helper overlay permissions not migrated: "+str(err),flush=True)
         try:extend_private_watch_results(app)
         except (OSError,ValueError,TypeError) as err:print("Search catalog not migrated: "+str(err),flush=True)
+        try:extend_private_rom_search(app)
+        except (OSError,ValueError,TypeError) as err:print("ROM search not migrated: "+str(err),flush=True)
     helper=regular(ROOT/"elysium_update.py")
     command=[] if args.no_open else find_brave()
     if not command and not args.no_open:

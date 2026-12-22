@@ -541,6 +541,34 @@ def extend_private_watch_results(app):
     atomic(target,code.encode("utf-8"));return True
 
 
+def extend_private_rom_search(app):
+    """Upgrade the known private search scripts without replacing private styling."""
+    from elysium_update import regular,atomic
+    marker=app/"Results"/"rom-search.js"
+    if not marker.is_file() or marker.stat().st_size>128*1024 or b"ElysiumRomSearchV2" not in marker.read_bytes():return False
+    changes=[]
+    for path,replacements in (
+        (app/"Results"/"results.js", [
+            ("]:modes.hacks)","]:modes.all)"),
+            ("if(!playMode||!playMode.sites.some(d=>host===d||host.endsWith('.'+d)))return null;",
+             "if(!playMode||!window.ElysiumRomSearch.allows(url,playMode))return null;"),
+        ]),
+        (app/"play27.js", [("||'hacks'","||'all'"),("scope.value='hacks'","scope.value='all'")]),
+    ):
+        if not path.is_file():continue
+        target=regular(path)
+        if target.stat().st_size>512*1024:raise ValueError("Private ROM search script is too large.")
+        code=target.read_text(encoding="utf-8")
+        updated=code
+        for old,new in replacements:
+            if updated.count(new)==1:continue
+            if updated.count(old)!=1:raise ValueError("Private ROM search script differs from supported version; no file changed.")
+            updated=updated.replace(old,new,1)
+        if updated!=code:changes.append((target,updated))
+    for target,code in changes:atomic(target,code.encode("utf-8"))
+    return bool(changes)
+
+
 def engine_install_roots():
     if os.name!="nt": return []
     import winreg

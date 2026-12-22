@@ -1,7 +1,9 @@
-/* Scopes are explicit and metadata only; this tool never downloads or launches ROMs. */
+/* ElysiumRomSearchV2: search result pages only; never download or launch game files. */
 (function(){
  'use strict';
  const modes={
+  all:{label:'ROMs & hacks',hint:'Search full games, ROMs or hacks',sites:[],words:'("ROM" OR "ROM hack" OR "homebrew" OR "patch" OR "game release")'},
+  roms:{label:'Full game ROMs',hint:'Search full games or ROM releases',sites:[],words:'("ROM" OR "game ROM" OR "homebrew" OR "digital release") -"rom hack" -"patch only"'},
   hacks:{label:'ROM hacks',hint:'Search ROM hacks or translations',sites:['romhackplaza.org','pokecommunity.com','neoromhacking.net','smwcentral.net'],words:'("patch" OR "rom hack" OR "translation" OR "bps" OR "xdelta")'},
   homebrew:{label:'Homebrew',hint:'Search homebrew and freely released ROMs',sites:['itch.io','pdroms.de','nesdev.org','gbdev.io'],words:'("homebrew" OR "game jam" OR "public domain" OR "ROM")'},
   guides:{label:'Emulator guides',hint:'Search emulator compatibility and setup',sites:['dolphin-emu.org','pcsx2.net','libretro.com','ppsspp.org','mgba.io','docs.libretro.com'],words:'("compatibility" OR "wiki" OR "setup" OR "guide")'}
@@ -9,12 +11,17 @@
  function url(input,mode,fragment=''){
   const term=(input||'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/["“”]/g,'').trim().replace(/\s+/g,' ').slice(0,150);
   if(!term)return '';
-  const id=Object.hasOwn(modes,mode)?mode:'hacks',m=modes[id],safe='"'+term+'"';
-  const scopes='('+m.sites.map(s=>'site:'+s).join(' OR ')+')';
+  const id=Object.hasOwn(modes,mode)?mode:'all',m=modes[id],safe='"'+term+'"';
+  const scopes=m.sites.length?' ('+m.sites.map(s=>'site:'+s).join(' OR ')+')':'';
   const excluded='-torrent -"rom pack" -"prepatched ROM" -"BIOS download" -site:youtube.com';
-  return 'https://www.google.com/search?'+new URLSearchParams({q:safe+' '+m.words+' '+scopes+' '+excluded,elysium:'results',scope:'play',kind:id,et:term,hl:'en'})+fragment;
+  return 'https://www.google.com/search?'+new URLSearchParams({q:safe+' '+m.words+scopes+' '+excluded,elysium:'results',scope:'play',kind:id,et:term,hl:'en'})+fragment;
  }
- const api={modes,url};
+ function allows(url,mode){
+  const host=url.hostname.replace(/^www\./,'');
+  return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password&&!!host&&
+   !!mode&&(!mode.sites.length||mode.sites.some(d=>host===d||host.endsWith('.'+d)));
+ }
+ const api={modes,url,allows};
  if(typeof module==='object')module.exports=api;else window.ElysiumRomSearch=api;
 })();
 

@@ -6,7 +6,7 @@ if(params.get('elysium')!=='results'){document.documentElement.classList.add('et
 const google=location.hostname==='www.google.com';
 const playSearch=google&&params.get('scope')==='play';
 const modes=window.ElysiumRomSearch?.modes;
-const playMode=playSearch&&modes?(Object.hasOwn(modes,params.get('kind'))?modes[params.get('kind')]:modes.hacks):null;
+const playMode=playSearch&&modes?(Object.hasOwn(modes,params.get('kind'))?modes[params.get('kind')]:modes.all):null;
 const household=google&&!playSearch&&params.get('scope')!=='open';
 
 const term=params.get('et')||new URLSearchParams(location.hash.slice(1)).get('title')||'';
@@ -27,7 +27,7 @@ function destination(raw){
  const host=url.hostname.replace(/^www\./,'');
  if(!['http:','https:'].includes(url.protocol)||url.username||url.password||/(^|\.)(google\.com|yandex\.com|yandex\.ru|ya\.ru|yabs\.yandex\.ru)$/.test(host))return null;
  if(playSearch){
-  if(!playMode||!playMode.sites.some(d=>host===d||host.endsWith('.'+d)))return null;
+  if(!playMode||!window.ElysiumRomSearch.allows(url,playMode))return null;
   // Show resource pages, not direct binaries, archives, or raw ROM files.
   if(/\.(?:zip|7z|rar|iso|bin|chd|cue|rom|nes|sfc|smc|gba|gbc|nds|rvz|nkit|torrent|exe|msi|apk)(?:$|\/)/i.test(url.pathname))return null;
   return {host,url:url.href};
@@ -66,7 +66,7 @@ function rank(rows){
   const t=r.title.toLowerCase(),path=new URL(r.url).pathname;
   let points=words.reduce((n,w)=>n+(t.includes(w)?2:0),0);
   if(playSearch){
-   if(/patch|homebrew|translation|compatibility|guide|rom hack|.(?:bps|ips|xdelta)/i.test(t))points+=6;
+   if(playMode===modes.roms){if(/\brom\b|homebrew|game release|digital release/i.test(t))points+=6;if(/patch|rom hack|translation/i.test(t))points-=8;}else if(/patch|homebrew|translation|compatibility|guide|rom hack|\.(?:bps|ips|xdelta)/i.test(t))points+=6;
    if(/(?:\/threads\/|\/hacks\/|\/games?\/|\/docs?\/|\/wiki\/)/i.test(path))points+=3;
    if(/game pack|torrent|prepatched|bios download/i.test(t))points-=16;
    return points;

@@ -60,4 +60,17 @@ if(branded)urls.unshift(chrome.runtime.getURL('logos/'+logos[idx]+'.png'));
             self.assertIn("ElysiumWatchSearch.allows",migrated)
             self.assertIn("// keep private logo/TV logic",migrated)
             self.assertFalse(extend_private_watch_results(app))
+    def test_private_rom_search_preserves_existing_scripts(self):
+        from desktop_tools import extend_private_rom_search
+        with tempfile.TemporaryDirectory() as tmp:
+            app=Path(tmp);folder=app/"Results";folder.mkdir()
+            (folder/"rom-search.js").write_text("// ElysiumRomSearchV2")
+            results=folder/"results.js";play=app/"play27.js"
+            results.write_text("const mode=valid?modes[key]:modes.hacks);\nif(!playMode||!playMode.sites.some(d=>host===d||host.endsWith('.'+d)))return null;\n// private artwork")
+            play.write_text("scope.value=saved||'hacks';if(!core.modes[scope.value])scope.value='hacks';")
+            self.assertTrue(extend_private_rom_search(app))
+            self.assertIn("ElysiumRomSearch.allows",results.read_text())
+            self.assertIn("// private artwork",results.read_text())
+            self.assertIn("saved||'all'",play.read_text())
+            self.assertFalse(extend_private_rom_search(app))
 if __name__=="__main__":unittest.main()

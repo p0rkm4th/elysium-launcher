@@ -6,8 +6,8 @@ form.id='playSearch27';form.hidden=true;
 const scope=document.createElement('select'),field=document.createElement('input'),submit=document.createElement('button');
 scope.setAttribute('aria-label','Play search scope');
 for(const [key,m] of Object.entries(core.modes))scope.add(new Option(m.label,key));
-try{scope.value=localStorage.getItem('elysiumPlayScope27')||'hacks'}catch{}
-if(!core.modes[scope.value])scope.value='hacks';
+try{scope.value=localStorage.getItem('elysiumPlayScope27')||'all'}catch{}
+if(!core.modes[scope.value])scope.value='all';
 field.type='search';field.id='playTerm27';field.required=true;field.maxLength=150;
 submit.type='submit';submit.setAttribute('aria-label','Search Play');submit.title='Search Play';
 submit.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5" stroke-linecap="round"/></svg>';
