@@ -24,6 +24,7 @@ const events=[
     window.chrome=window.chrome||{};window.rouletteMessages=[];window.rouletteEvents=rows;
     Object.defineProperty(window.chrome,'runtime',{value:{sendMessage:async m=>{
      if(m.type==='history:read')return{ok:true,enabled:true,events:window.rouletteEvents};
+     if(m.type==='home:state')return{ok:true,enabled:false,hosts:[]};
      window.rouletteMessages.push(m);return{ok:true,enabled:true,events:window.rouletteEvents}
     }},configurable:true});
     Math.random=()=>0;

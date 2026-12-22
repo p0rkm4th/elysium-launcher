@@ -15,7 +15,7 @@ const events=[
   for(const edition of (process.env.ELYSIUM_TEST_EDITIONS||'public,private').split(','))for(const viewport of [{width:390,height:720},{width:1280,height:720},{width:3840,height:2160}]){
    const p=await browser.newPage({viewport,bypassCSP:true});await p.addInitScript(rows=>{
     window.chrome=window.chrome||{};
-    Object.defineProperty(window.chrome,'runtime',{value:{sendMessage:async m=>{if(m.type==='history:read')return {ok:true,enabled:true,events:rows};window.resumeMessages.push(m);return {ok:true}}},configurable:true});
+    Object.defineProperty(window.chrome,'runtime',{value:{sendMessage:async m=>{if(m.type==='history:read')return {ok:true,enabled:true,events:rows};if(m.type==='home:state')return {ok:true,enabled:false,hosts:[]};window.resumeMessages.push(m);return {ok:true}}},configurable:true});
     window.resumeMessages=[];
    },events);
    const app=path.join(process.argv[2],edition,'Elysium','Elysium.html');
