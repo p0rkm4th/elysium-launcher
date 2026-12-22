@@ -11,6 +11,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  await select('lunar');await p.locator('.scienceReadout p').filter({hasText:'Illumination estimate'}).waitFor();await p.keyboard.press('Escape');
  await select('gallery');await p.locator('.artFrame img').waitFor();assert.ok(await p.locator('.artFrame img').evaluate(img=>img.src.startsWith('data:image/svg+xml,')));await p.keyboard.press('Escape');
  await p.reload();await p.locator('#idle').click();await p.locator('.artFrame img').waitFor();
+ await p.keyboard.press('Escape');await p.unroute('https://api.artic.edu/**');
+ await p.route('https://api.artic.edu/**',r=>r.fulfill({json:{data:{is_public_domain:true,image_id:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',title:'Fixture painting',artist_display:'Fixture artist'}},headers:{'access-control-allow-origin':'*'}}));
+ await p.route('https://www.artic.edu/**',r=>r.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Wz3sAAAAASUVORK5CYII=','base64')}));
+ await p.locator('#idle').click();await p.waitForFunction(()=>document.querySelector('.artFrame img')?.src.startsWith('https://www.artic.edu/'));
+
  await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))});await p.locator('#elyIdleStudio').waitFor({state:'detached'});
  assert.deepEqual(errors,[]);console.log('PASS Idle Studio category, live pixel movement, science, offline art, persistence and visibility stop');
 }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});

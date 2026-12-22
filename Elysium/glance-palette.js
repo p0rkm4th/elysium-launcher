@@ -832,7 +832,8 @@ function attachSettings40(){
   const hint=make('p','Manage updates, game clients and Elysium Helper. Start Elysium from its launcher. If the extension page is unavailable, type brave://extensions in Brave.');
   const open=make('button','Browser extensions');open.type='button';
   open.onclick=()=>window.open('http://127.0.0.1:'+(personal?17661:17660)+'/extensions','_blank','noopener,noreferrer');
-  grid.append(...buttons,open);section.append(title,grid,hint);return section;
+  const home=make('button','Streaming Home overlay');home.type='button';home.onclick=()=>{if(document.dispatchEvent(new Event('elysium:home-overlay-setup',{cancelable:true})))open.onclick()};
+  grid.append(...buttons,open,home);section.append(title,grid,hint);return section;
  }
  if(publicSettings){
   const buttons=['elysiumUpdate','elysiumPlaySetup','elysiumDesktop'].map(id=>document.getElementById(id)).filter(Boolean);
@@ -1018,7 +1019,7 @@ function attachPersonalizationNext(){
  const personal=!!document.querySelector('#adminSettings'),publicSettings=document.querySelector('#settings');
  if(!personal&&!publicSettings)return;
  const edition=personal?'private':'public';
- const keys=['hauntTV','elysiumThemeUsage21','elysium.public.profile.v1','elysium.public.usage.v1','elysium.texture.v1','elysium.surface.v1','elysium.wallpaper.source.v1','elysium.wallpaper.image.v1','elysium.wallpaper.adaptive.v1','elysium.controller.mapping.v1','elysiumPlayScope27','elysium.underworld.activity.v1','elysium.idle.studio.v1','elysium.idle.image.v1','elysium.layout.v1','elysium.couch.calibration.v1','elysium.workshop.palette.v1'].filter(k=>personal?!k.startsWith('elysium.public.'):k!=='hauntTV');
+ const keys=['hauntTV','elysiumThemeUsage21','elysium.public.profile.v1','elysium.public.usage.v1','elysium.texture.v1','elysium.surface.v1','elysium.wallpaper.source.v1','elysium.wallpaper.image.v1','elysium.wallpaper.adaptive.v1','elysium.controller.mapping.v1','elysiumPlayScope27','elysium.underworld.activity.v1','elysium.idle.studio.v1','elysium.idle.image.v1','elysium.watch.search.providers.v1','elysium.watch.optional.apps.v1','elysium.layout.v1','elysium.couch.calibration.v1','elysium.workshop.palette.v1'].filter(k=>personal?!k.startsWith('elysium.public.'):k!=='hauntTV');
  function exportAndUninstall(){
   try{
    const values={};for(const k of keys){const v=localStorage.getItem(k);if(v!==null)values[k]=v}
@@ -2469,4 +2470,50 @@ function install(){
 }
 window.ElysiumIdleStudio={mode:()=>conf.mode,stop};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+})();
+
+(function(){
+'use strict';
+function installWatchSearch(){
+ const api=window.ElysiumWatchSearch;if(!api)return;
+ const personal=!!document.querySelector('#adminSettings'),host=document.querySelector(personal?'#adminSettings':'#settings');
+ if(!host)return;
+ if(personal&&typeof searchURL==='function'){
+  const legacy=searchURL;searchURL=function(t,library=prefs.library){return library?api.url(t,searchTheme(t)):legacy(t,library)};
+  document.querySelector('#search')?.addEventListener('submit',e=>{if(prefs.library&&!api.selected().length){e.preventDefault();e.stopImmediatePropagation();const t=document.querySelector('#term');t.setCustomValidity('Enable at least one streaming service in Settings, or switch to Open web.');t.reportValidity();setTimeout(()=>t.setCustomValidity(''),0)}},true);
+ }
+ const gridWatch=document.querySelector('#tiles');
+ function renderExtras(){
+  if(!personal){document.dispatchEvent(new Event('elysium:watch-catalog'));return}
+  if(!gridWatch)return;
+  const enabled=api.enabledExtras(),ids=new Set(enabled.map(r=>r[0]));
+  for(const a of gridWatch.querySelectorAll('[data-optional-watch]'))if(!ids.has(a.dataset.optionalWatch))a.remove();
+  const sample=gridWatch.querySelector('a.peacock17[data-service="peacock"]')||gridWatch.querySelector('a[href]');
+  if(!sample)return;
+  for(const [i,[id,name,,,url,color,brand,glyph]] of enabled.entries()){
+   if(gridWatch.querySelector('[data-optional-watch="'+id+'"]')||[...gridWatch.querySelectorAll('a[href]')].some(a=>a.href===url))continue;
+   const a=sample.cloneNode(false);a.className='optionalWatchTile';a.dataset.optionalWatch=id;a.dataset.service=id;a.dataset.order18=String(1000+i);a.removeAttribute('id');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.title=name;a.setAttribute('aria-label',name);a.style.setProperty('--bg',color);
+   const symbol=document.createElement('div');symbol.className='symbol';symbol.style.cssText='display:grid;place-items:center;background:linear-gradient(155deg,#ffffff30,transparent 53%),'+color+';color:white';const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path'),label=document.createElementNS(ns,'text');svg.setAttribute('viewBox','0 0 120 90');svg.style.cssText='width:86%;height:82%';svg.setAttribute('aria-hidden','true');path.setAttribute('d',glyph);path.setAttribute('transform','translate(43 2) scale(1.45)');path.setAttribute('stroke','#fff');path.setAttribute('stroke-width','1.65');path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-linecap','round');path.setAttribute('fill','none');label.setAttribute('x','60');label.setAttribute('y','69');label.setAttribute('text-anchor','middle');label.setAttribute('fill','#fff');label.setAttribute('font-size',brand.length>7?'17':brand.length>4?'21':'26');label.setAttribute('font-weight','700');label.textContent=brand;svg.append(path,label);symbol.append(svg);a.replaceChildren(symbol,document.createTextNode(name));gridWatch.append(a);
+  }
+ }
+ renderExtras();if(personal&&gridWatch)new MutationObserver(()=>renderExtras()).observe(gridWatch,{childList:true});
+ const css=document.createElement('style');css.textContent='[data-watch-search]{padding:10px 12px;margin:10px 0;border:1px solid var(--aeroEdge,#8bc3ea50);border-radius:12px}[data-watch-search] summary{cursor:pointer;font-weight:600}.watchSearchGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:9px}.watchSearchGrid label{display:flex!important;align-items:center;justify-content:flex-start;gap:8px;padding:6px;text-align:left}.watchSearchGrid input{width:auto!important;min-width:0!important;flex:none}';document.head.append(css);
+ function attach(){
+  if(host.querySelector('[data-watch-search]'))return;
+  const d=document.createElement('details');d.dataset.watchSearch='';const title=document.createElement('summary');title.textContent='Streaming search providers';
+  const info=document.createElement('p');info.textContent='Choose which Watch services appear in Our services search. This does not remove their app icons or change Open web. Search engines can only find indexed titles; a service may not expose every title.';
+  const grid=document.createElement('div');grid.className='watchSearchGrid';const status=document.createElement('p');status.setAttribute('role','status');
+  const check=new Map();for(const [id,name] of api.catalog){const l=document.createElement('label'),b=document.createElement('input');b.type='checkbox';b.checked=api.selected().includes(id);b.setAttribute('aria-label',name+' search');check.set(id,b);l.append(b,document.createTextNode(name));grid.append(l);b.onchange=save}
+  function save(){const selected=api.save([...check].filter(([,b])=>b.checked).map(([id])=>id));status.textContent=selected.length?selected.length+' of '+check.size+' services enabled.':'No services selected. Use Open web or enable a service.'}
+  const all=document.createElement('button');all.type='button';all.textContent='Enable all default + enabled apps';all.onclick=()=>{const ids=new Set([...api.defaults,...api.enabledExtras().map(r=>r[0])]);for(const [id,b] of check)b.checked=ids.has(id);save()};
+  const none=document.createElement('button');none.type='button';none.textContent='Disable all';none.onclick=()=>{for(const b of check.values())b.checked=false;save()};
+  const appTitle=document.createElement('h3');appTitle.textContent='Optional Watch apps';const appNote=document.createElement('p');appNote.textContent='All additional apps start off. Enabling one adds its tile and includes it in Our services search; you can turn its search switch back off independently.';
+  const appGrid=document.createElement('div');appGrid.className='watchSearchGrid';
+  for(const [id,name] of api.optional){const l=document.createElement('label'),b=document.createElement('input');b.type='checkbox';b.checked=api.enabledExtras().some(r=>r[0]===id);b.setAttribute('aria-label',name+' app');b.onchange=()=>{api.setExtra(id,b.checked);for(const [key,box] of check)box.checked=api.selected().includes(key);save();renderExtras()};l.append(b,document.createTextNode(name));appGrid.append(l)}
+  d.append(title,appTitle,appNote,appGrid,info,grid,all,none,status);status.textContent=api.selected().length+' of '+check.size+' services enabled.';
+  const anchor=host.querySelector('[data-idle-studio-panel]')||host.querySelector('[data-elysurfaces]');if(anchor)anchor.before(d);else host.append(d);
+ }
+ attach();new MutationObserver(()=>{if(host.open)attach()}).observe(host,{childList:true,subtree:true});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installWatchSearch,{once:true});else installWatchSearch();
 })();

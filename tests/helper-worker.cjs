@@ -16,5 +16,18 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   const after=await p.evaluate(()=>HistoryView.request('history:read'));
   assert.equal(after.ok,true);assert.equal(after.enabled,true);
   console.log('PASS actual MV3 worker termination/reconnection retains history settings');
+  await p.evaluate(()=>chrome.runtime.sendMessage({type:'home:settings',enabled:true}));
+  await c.route('https://www.youtube.com/**',r=>r.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html><body><h1>Streaming fixture</h1></body></html>'}));
+  const normal=await c.newPage();await normal.goto('https://www.youtube.com/');
+  assert.equal(await normal.locator('#elysium-stream-home-v1').count(),0,'ordinary streaming tab has no overlay');
+  const launched=await c.newPage();await launched.goto('https://www.youtube.com/?fixture=elysium');await launched.bringToFront();
+  worker=c.serviceWorkers()[0]||await c.waitForEvent('serviceworker',{timeout:15000});
+  await worker.evaluate(async()=>{const t=(await chrome.tabs.query({url:'https://www.youtube.com/*'})).find(x=>x.url.includes('fixture=elysium'));await chrome.storage.session.set({['elysiumHomeTab:'+t.id]:{launcherId:999999,launcherURL:'file:///fixture/Elysium/Elysium.html'}});await maybeInjectHome(t.id,t.url)});
+  const home=launched.locator('#elysium-stream-home-v1');await home.waitFor({state:'visible'});
+  await launched.evaluate(()=>history.pushState({},'', '/watch?v=abcdefghijk'));await home.waitFor({state:'hidden'});
+  await launched.evaluate(()=>history.pushState({},'', '/'));await home.waitFor({state:'visible'});
+  await p.evaluate(()=>chrome.runtime.sendMessage({type:'home:settings',enabled:false}));await home.waitFor({state:'detached'});
+  assert.equal(await normal.locator('#elysium-stream-home-v1').count(),0);
+  console.log('PASS actual extension Home overlay only on registered tab, SPA player hide, browse restore and disable');
  }finally{if(c)await c.close();fs.rmSync(folder,{recursive:true,force:true,maxRetries:5,retryDelay:200})}
 })().catch(e=>{console.error(e);process.exit(1)});

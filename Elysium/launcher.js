@@ -391,7 +391,13 @@ function makeTile(data){
  a.style.setProperty('--tile',data.color||'#375572');
  const mark=node('span',data.icon||(data.kind==='node'?'◇':data.name.slice(0,2)));
  const workIcon=data.kind==='node' && (data.icon ? (data.icon.startsWith('@')?data.icon.slice(1):'') : 'server');
- if(data.id==='flashpoint'){
+ if(data.optional){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),glyph=document.createElementNS(ns,'path'),word=document.createElementNS(ns,'text');
+  svg.setAttribute('viewBox','0 0 120 90');svg.setAttribute('aria-hidden','true');svg.style.cssText='width:86%;height:82%';
+  glyph.setAttribute('d',data.glyph);glyph.setAttribute('transform','translate(43 2) scale(1.45)');glyph.setAttribute('stroke','#fff');glyph.setAttribute('stroke-width','1.65');glyph.setAttribute('stroke-linejoin','round');glyph.setAttribute('stroke-linecap','round');glyph.setAttribute('fill','none');
+  word.setAttribute('x','60');word.setAttribute('y','69');word.setAttribute('text-anchor','middle');word.setAttribute('fill','#fff');word.setAttribute('font-size',data.icon.length>7?'17':data.icon.length>4?'21':'26');word.setAttribute('font-weight','700');word.textContent=data.icon;
+  svg.append(glyph,word);mark.replaceChildren(svg);
+ }else if(data.id==='flashpoint'){
   mark.dataset.playBrand='flashpoint';
   const img=node('img');img.src='icons/brands/flashpoint.svg';img.alt='';img.decoding='async';mark.replaceChildren(img);
  }else if(data.id==='peacock'){
@@ -410,6 +416,7 @@ function makeTile(data){
 }
 function render(id){
  const seed=(P.BUILTIN[id]||[]).map(([id,name,url,icon,color])=>({id,name,url,icon,color,builtin:true}));
+ if(id==='watch')for(const [id,name,,,url,color,icon,glyph] of window.ElysiumWatchSearch?.enabledExtras()||[])if(!tab('watch').shortcuts.some(x=>x.url===url&&!x.hidden))seed.push({id,name,url,color,icon,glyph,builtin:true,optional:true});
  const extras=[...tab(id).shortcuts];
  if(id==='work')for(const [name,url] of Object.entries(tab(id).slots||{}))if(url&&!extras.some(x=>x.name===name&&x.url===url))extras.push({name,url,kind:'node'});
  const items=[...seed,...extras.filter(x=>!x.hidden)];
@@ -442,12 +449,15 @@ $('#search').onsubmit=e=>{
  e.preventDefault();
  const title=$('#term').value.trim().replaceAll('"','');
  if(!title)return;
- const providers='(site:netflix.com/title OR site:disneyplus.com OR site:hulu.com OR site:hbomax.com OR site:primevideo.com/detail OR site:amazon.com/gp/video OR site:tv.apple.com OR site:music.apple.com OR site:pandora.com)';
- const query=pref('library')?new URLSearchParams({q:'"'+title+'" '+providers,elysium:'results',et:title,hl:'en'})
- :new URLSearchParams({text:title+' watch online',elysium:'results',et:title});
  const css=getComputedStyle(document.body),p=new URLSearchParams({title,skin:document.body.dataset.theme});
  for(const k of ['base','left','right','ice'])p.set(k,css.getPropertyValue('--'+k).trim());
- window.open((pref('library')?'https://www.google.com/search?':'https://yandex.com/search/?')+query+'#'+p,'_blank','noopener,noreferrer');
+ if(pref('library')){
+  const url=window.ElysiumWatchSearch?.url(title,'#'+p);
+  if(!url){const t=$('#term');t.setCustomValidity('Enable at least one streaming service in Settings, or switch to Open web.');t.reportValidity();setTimeout(()=>t.setCustomValidity(''),0);return}
+  window.open(url,'_blank','noopener,noreferrer');return
+ }
+ const query=new URLSearchParams({text:title+' watch online',elysium:'results',et:title});
+ window.open('https://yandex.com/search/?'+query+'#'+p,'_blank','noopener,noreferrer');
 };
 const settings=$('#settings'), content=$('#settingsContent');
 let editing='work';
@@ -690,5 +700,6 @@ document.addEventListener('keydown',e=>{
  if(!overlay.hidden){e.preventDefault();wake();return}
  if(directions[e.key]&&!e.target.matches?.('input,select,textarea')){e.preventDefault();move(...directions[e.key])}
 });
+document.addEventListener('elysium:watch-catalog',()=>render('watch'));
 switchTab('watch');setScope();setTheme();runClock();scheduleIdle();
 })();

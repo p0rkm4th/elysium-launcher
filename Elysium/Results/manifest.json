@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Elysium Helper",
-  "version": "4.4",
+  "version": "4.5",
   "description": "Device-local playback history and TV-sized search for Elysium.",
   "content_scripts": [
     {
@@ -67,6 +67,37 @@
     "https://www.netflix.com/*",
     "https://www.hulu.com/*",
     "https://www.amazon.com/*",
-    "https://www.primevideo.com/*"
+    "https://www.primevideo.com/*",
+    "https://www.disneyplus.com/*",
+    "https://www.hbomax.com/*",
+    "https://play.hbomax.com/*",
+    "https://www.max.com/*",
+    "https://play.max.com/*",
+    "https://tv.apple.com/*",
+    "https://music.apple.com/*",
+    "https://www.pandora.com/*",
+    "https://channelsurfer.tv/*",
+    "https://www.channelsurfer.tv/*",
+    "https://www.peacocktv.com/*",
+    "https://www.paramountplus.com/*",
+    "https://tubitv.com/*",
+    "https://www.tubitv.com/*",
+    "https://pluto.tv/*",
+    "https://www.pluto.tv/*",
+    "https://www.crunchyroll.com/*",
+    "https://watch.plex.tv/*",
+    "https://app.plex.tv/*",
+    "https://therokuchannel.roku.com/*",
+    "https://www.pbs.org/*",
+    "https://www.kanopy.com/*",
+    "https://www.britbox.com/*",
+    "https://www.shudder.com/*",
+    "https://www.amcplus.com/*",
+    "https://www.starz.com/*",
+    "https://mubi.com/*",
+    "https://www.viki.com/*",
+    "https://www.discoveryplus.com/*",
+    "https://athome.fandango.com/*",
+    "https://www.vudu.com/*"
   ]
 }

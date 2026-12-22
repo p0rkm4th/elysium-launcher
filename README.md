@@ -395,3 +395,20 @@ local project or preview path. Saved monitor choices may lag behind a rotating
 playlist. Select one explicitly; no wallpaper project or script is executed.
 GIF previews are converted to a still image. This integration does not embed
 Wallpaper Engine's live renderer.
+
+### Streaming Home button and optional Watch services
+
+In **Settings → Streaming Home overlay**, enable the feature in the Helper
+and approve only the supported streaming-site access in Brave. It is off
+by default and independent of history recording. Browse pages opened by
+Elysium offer a small Home button that returns to the original launcher
+without closing the service tab; title/player routes, fullscreen and large
+playing media hide it. Normal browsing is not modified.
+
+**Settings → Streaming search providers** includes the default Watch
+catalog and 16 optional services with original branded tiles. Optional
+apps begin disabled, and enabling an app adds it to the selected
+“Our services” query. Search checkboxes are independent from tiles and a
+zero-provider selection never opens an unrestricted search. Search results
+are filtered against the selected domains; indexing, regions and
+subscriptions determine actual title availability. Open web remains separate.

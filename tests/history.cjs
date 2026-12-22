@@ -2,14 +2,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const dir=path.join(__dirname,'../Elysium/Results');
 const load=n=>fs.readFileSync(path.join(dir,n),'utf8');
 function worker(){
- let handle,registered=[],now=Date.now();
+ let handlers=[],registered=[],now=Date.now();
  const local={},session={};
  const store=data=>({get:async k=>({[k]:structuredClone(data[k])}),set:async x=>Object.assign(data,structuredClone(x)),remove:async k=>delete data[k]});
- const chrome={storage:{local:{...store(local),setAccessLevel:async()=>{}},session:store(session)},tabs:{onRemoved:{addListener(){}}},permissions:{contains:async()=>true},scripting:{getRegisteredContentScripts:async ({ids})=>registered.filter(x=>ids.includes(x.id)),registerContentScripts:async xs=>registered.push(...xs),unregisterContentScripts:async()=>{},updateContentScripts:async()=>{}},runtime:{id:'fixture',getURL:name=>'chrome-extension://fixture/'+name,onMessage:{addListener:f=>handle=f}}};
+ const chrome={storage:{local:{...store(local),setAccessLevel:async()=>{}},session:store(session)},tabs:{onRemoved:{addListener(){}},onUpdated:{addListener(){}}},permissions:{contains:async()=>true},scripting:{getRegisteredContentScripts:async ({ids})=>registered.filter(x=>ids.includes(x.id)),registerContentScripts:async xs=>registered.push(...xs),unregisterContentScripts:async()=>{},updateContentScripts:async()=>{}},runtime:{id:'fixture',getURL:name=>'chrome-extension://fixture/'+name,onMessage:{addListener:f=>handlers.push(f)}}};
  const context=vm.createContext({URL,URLSearchParams,crypto:crypto.webcrypto,chrome,Date:class extends Date{static now(){return now}},importScripts:n=>vm.runInContext(load(n),context)});
  vm.runInContext(load('helper.js'),context);
  const send=(msg,url='chrome-extension://fixture/history.html',frameId=0)=>new Promise(resolve=>{
-  if(handle(msg,{id:'fixture',url,frameId},resolve)!==true)queueMicrotask(()=>resolve(undefined));
+  if(!handlers.some(handle=>handle(msg,{id:'fixture',url,frameId},resolve)===true))queueMicrotask(()=>resolve(undefined));
  });
  send.advance=ms=>now+=ms;return send;
 }
@@ -97,13 +97,13 @@ async function youtube(send,url,{seconds=125}={}){
  // Installed Helper management uses a browser-owned tabs action, not a native CLI URI.
  let manageButton, openedSettings;
  const manageUI=vm.createContext({
-  document:{querySelector:()=>({after:b=>{manageButton=b}}),createElement:()=>({style:{},addEventListener:(name,listener)=>{manageButton={...manageButton,listener};}})},
+  document:{querySelector:()=>({after:b=>{manageButton=b},before(){}}),createElement:()=>({style:{},addEventListener:(name,listener)=>{manageButton={...manageButton,listener};}})},
   HistoryView:{mount:()=>({refresh(){}})},
-  chrome:{runtime:{id:'fixture-extension'},tabs:{create:async o=>{openedSettings=o.url}}},
+  chrome:{runtime:{id:'fixture-extension',sendMessage:async()=>({ok:true,enabled:false,hosts:[]})},tabs:{create:async o=>{openedSettings=o.url}}},
   encodeURIComponent
  });
  // Preserve the element and its listener through the after() insertion.
- manageUI.document.createElement=()=>{const b={style:{}};b.addEventListener=(n,fn)=>{b.listener=fn};return b};
+ manageUI.document.createElement=()=>{const b={style:{},append(){},setAttribute(){}};b.addEventListener=(n,fn)=>{b.listener=fn};return b};
  vm.runInContext(load('history-page.js'),manageUI);
  assert.equal(manageButton.textContent,'Manage Elysium Helper');
  await manageButton.listener();

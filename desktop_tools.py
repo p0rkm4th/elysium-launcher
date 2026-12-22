@@ -411,6 +411,50 @@ POSTER_NAME="wallpaper-engine-preview37.img"
 ENGINE_ID="431960"
 
 
+def extend_home_overlay_manifest(app):
+    """Upgrade only the known optional permissions in an existing Helper.
+    Private manifests have YouTube TV rules and assets absent from the public
+    edition. Never replace those. No permissions are granted by this change."""
+    from elysium_update import regular,atomic
+    results=app/"Results"
+    helper=results/"helper.js"
+    if not helper.is_file() or helper.is_symlink() or helper.stat().st_size>512*1024:return False
+    if b"ElysiumHomeOverlayV1" not in helper.read_bytes():return False
+    path=regular(results/"manifest.json")
+    if path.stat().st_size>128*1024:raise ValueError("Helper manifest is too large.")
+    data=json.loads(path.read_text(encoding="utf-8"))
+    if data.get("manifest_version")!=3 or data.get("name")!="Elysium Helper":raise ValueError("Unrecognized Helper manifest.")
+    current=data.get("optional_host_permissions",[])
+    if not isinstance(current,list) or not all(isinstance(v,str) for v in current):raise ValueError("Invalid optional permissions.")
+    hosts=("www.netflix.com","www.hulu.com","www.amazon.com","www.primevideo.com","www.disneyplus.com","www.hbomax.com","play.hbomax.com","www.max.com","play.max.com","tv.apple.com","music.apple.com","www.pandora.com","channelsurfer.tv","www.channelsurfer.tv","www.peacocktv.com","www.paramountplus.com","tubitv.com","www.tubitv.com","pluto.tv","www.pluto.tv","www.crunchyroll.com","watch.plex.tv","app.plex.tv","therokuchannel.roku.com","www.pbs.org","www.kanopy.com","www.britbox.com","www.shudder.com","www.amcplus.com","www.starz.com","mubi.com","www.viki.com","www.discoveryplus.com","athome.fandango.com","www.vudu.com")
+    wanted=list(dict.fromkeys(current+["https://"+host+"/*" for host in hosts]))
+    if wanted==current:return False
+    data["optional_host_permissions"]=wanted
+    if data.get("version")=="4.4":data["version"]="4.5"
+    atomic(path,(json.dumps(data,indent=2,ensure_ascii=False)+"\n").encode("utf-8"))
+    return True
+
+
+def extend_private_watch_results(app):
+    from elysium_update import regular,atomic
+    marker=app/"Results"/"rom-search.js"
+    if not marker.is_file() or marker.stat().st_size>128*1024 or b"ElysiumSearchCatalogV1" not in marker.read_bytes():return False
+    target=regular(app/"Results"/"results.js")
+    if target.stat().st_size>512*1024:raise ValueError("Search script is too large.")
+    code=target.read_text(encoding="utf-8")
+    if "ElysiumSearchCatalogV1 private bridge" in code:return False
+    replacements=[
+        ("const providers=['netflix.com'", "/* ElysiumSearchCatalogV1 private bridge */ const providers=window.ElysiumWatchSearch?.domains||['netflix.com'"),
+        ("if(household&&!providers.some(d=>host===d||host.endsWith('.'+d)))return null;", "if(household&&!(window.ElysiumWatchSearch?window.ElysiumWatchSearch.allows(url,params.get('providers')):providers.some(d=>host===d||host.endsWith('.'+d))))return null;"),
+        ("[...providers,'paramountplus.com'","[...(window.ElysiumWatchSearch?.openExcluded||providers),'paramountplus.com'"),
+        ("const names=['Netflix'", "const names=window.ElysiumWatchSearch?.names||['Netflix'"),
+        ("if(branded)urls.unshift(chrome.runtime.getURL('logos/'+logos[idx]+'.png'));", "if(branded&&logos[idx])urls.unshift(chrome.runtime.getURL('logos/'+logos[idx]+'.png'));"),
+    ]
+    if any(code.count(old)!=1 for old,new in replacements):raise ValueError("Private search script differs from the supported version; no file changed.")
+    for old,new in replacements:code=code.replace(old,new,1)
+    atomic(target,code.encode("utf-8"));return True
+
+
 def engine_install_roots():
     if os.name!="nt": return []
     import winreg
@@ -708,7 +752,7 @@ def import_franchise_pack(install, filename):
 # cookies, passwords, extension storage, emulator files, or the rest of HOME.
 PERSONALIZATION_KEYS=frozenset(("hauntTV","elysiumThemeUsage21","elysium.public.profile.v1",
     "elysium.public.usage.v1","elysium.texture.v1","elysium.surface.v1","elysium.wallpaper.source.v1",
-    "elysium.wallpaper.image.v1","elysium.wallpaper.adaptive.v1","elysium.controller.mapping.v1","elysiumPlayScope27","elysium.underworld.activity.v1","elysium.idle.studio.v1","elysium.idle.image.v1","elysium.layout.v1","elysium.couch.calibration.v1","elysium.workshop.palette.v1"))
+    "elysium.wallpaper.image.v1","elysium.wallpaper.adaptive.v1","elysium.controller.mapping.v1","elysiumPlayScope27","elysium.underworld.activity.v1","elysium.idle.studio.v1","elysium.idle.image.v1","elysium.watch.search.providers.v1","elysium.watch.optional.apps.v1","elysium.layout.v1","elysium.couch.calibration.v1","elysium.workshop.palette.v1"))
 PERSONALIZATION_LIMIT=12*1024*1024
 BACKUP_MEDIA={".png",".jpg",".jpeg",".webp",".gif",".ico",".avif",".svg"}
 

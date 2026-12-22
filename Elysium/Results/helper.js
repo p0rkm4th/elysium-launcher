@@ -138,3 +138,112 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
  },reply);
 });
 chrome.tabs.onRemoved.addListener(id=>chrome.storage.session.remove('handoff'+id).catch(()=>{}));
+
+// ElysiumHomeOverlayV1. No persistent browsing observation: only explicit
+// launcher-originated tabs are registered in session storage. Optional host
+// permissions are separate from playback tracking and are granted by the user.
+const HOME_PREF='elysiumHomeOverlayV1',HOME_PREFIX='elysiumHomeTab:',HOME_SCOPE='elysiumHomeScopeV1';
+const homeHosts=new Set(['www.youtube.com','www.netflix.com','www.hulu.com','www.amazon.com','www.primevideo.com','www.disneyplus.com','www.hbomax.com','play.hbomax.com','www.max.com','play.max.com','tv.apple.com','music.apple.com','www.pandora.com','channelsurfer.tv','www.channelsurfer.tv','www.peacocktv.com','www.paramountplus.com','tubitv.com','www.tubitv.com','pluto.tv','www.pluto.tv','www.crunchyroll.com','watch.plex.tv','app.plex.tv','therokuchannel.roku.com','www.pbs.org','www.kanopy.com','www.britbox.com','www.shudder.com','www.amcplus.com','www.starz.com','mubi.com','www.viki.com','www.discoveryplus.com','athome.fandango.com','www.vudu.com']);
+function homeURL(raw){
+ try{const u=new URL(raw);if(u.protocol!=='https:'||u.username||u.password||!homeHosts.has(u.hostname)||u.port||raw.length>3072)return null;
+  if(u.hostname==='www.amazon.com'&&!/^\/(?:gp\/video|primevideo)(?:\/|$)/i.test(u.pathname))return null;
+  return u
+ }catch{return null}
+}
+const homeOrigin=u=>u.origin+'/*';
+async function homeEnabled(){return (await chrome.storage.local.get(HOME_PREF))[HOME_PREF]===true}
+const coreHomeHosts=['www.youtube.com','www.netflix.com','www.hulu.com','www.amazon.com','www.primevideo.com','www.disneyplus.com','www.hbomax.com','play.hbomax.com','www.max.com','play.max.com','tv.apple.com','music.apple.com','www.pandora.com','channelsurfer.tv','www.channelsurfer.tv','www.peacocktv.com'];
+const homeAliases=[['www.amazon.com','www.primevideo.com'],['www.hbomax.com','play.hbomax.com','www.max.com','play.max.com'],['channelsurfer.tv','www.channelsurfer.tv'],['tubitv.com','www.tubitv.com'],['pluto.tv','www.pluto.tv'],['watch.plex.tv','app.plex.tv'],['athome.fandango.com','www.vudu.com']];
+async function homeState(){
+ const enabled=await homeEnabled(),hosts=[];
+ if(enabled)for(const host of homeHosts)if(await chrome.permissions.contains({origins:['https://'+host+'/*']}))hosts.push(host);
+ const scope=(await chrome.storage.session.get(HOME_SCOPE))[HOME_SCOPE],wanted=new Set(Array.isArray(scope)?scope:coreHomeHosts);
+ for(const group of homeAliases)if(group.some(h=>wanted.has(h)))for(const h of group)wanted.add(h);
+ const optional=typeof chrome.runtime.getManifest==='function'?(chrome.runtime.getManifest().optional_host_permissions||[]):[];
+ const requestOrigins=optional.filter(origin=>{try{return wanted.has(new URL(origin).hostname)}catch{return false}});
+ return {ok:true,enabled,hosts,requestOrigins};
+}
+function installStreamingHome(){
+ // Injected into the extension isolated world. Never execute provider scripts
+ // or inspect player metadata; only route and visible media geometry matter.
+ if(globalThis.__elyHomeOverlayInstalled)return;
+ globalThis.__elyHomeOverlayInstalled=true;
+ let timer=0,host=null,button=null,disposed=false;
+ const active=()=>{
+  const path=(location.pathname+location.hash).toLowerCase(),name=location.hostname;
+  if(!document.body||document.hidden||document.fullscreenElement||document.webkitFullscreenElement)return false;
+  if(/\/(?:login|signin|sign-in|signup|register|account|auth|activate|pair)(?:[\/?#]|$)/.test(path))return false;
+  if(/\/(?:watch\/[^/?#]+|video\/[^/?#]+|videos\/[^/?#]+|detail\/[^/?#]+|movie\/[^/?#]+|movies\/[^/?#]+|series\/[^/?#]+|show\/[^/?#]+|shows\/[^/?#]+|episode\/[^/?#]+|episodes\/[^/?#]+|play\/[^/?#]+|player(?:[\/?#]|$)|shorts\/[^/?#]+|browse\/entity[^/?#]*|title\/[^/?#]+|live\/[^/?#]+)/.test(path)&&!/^\/watch\/(?:home|browse|featured)(?:[\/?#]|$)/.test(path))return false;
+  if(name==='www.youtube.com'&&(/^\/watch(?:[/?#]|$)/.test(path)||/\/tv#.*(?:watch|video_id|v=)/.test(path)))return false;
+  if(name==='channelsurfer.tv'||name==='www.channelsurfer.tv'){for(const f of document.querySelectorAll('iframe')){const r=f.getBoundingClientRect();if(r.width>=innerWidth*.42&&r.height>=innerHeight*.34&&r.bottom>0&&r.right>0)return false}}
+  if(name==='www.amazon.com'&&!/^\/(?:gp\/video|primevideo)(?:\/|$)/.test(location.pathname))return false;
+  for(const v of document.querySelectorAll('video')){
+   const r=v.getBoundingClientRect();if(r.width>=innerWidth*.42&&r.height>=innerHeight*.34&&r.bottom>0&&r.right>0&&!v.paused&&!v.ended&&(!Number.isFinite(v.duration)||v.duration>120))return false;
+  }
+  return true;
+ };
+ function tick(){
+  clearTimeout(timer);if(disposed)return;
+  if(!document.body){timer=setTimeout(tick,250);return}
+  if(!host){
+   host=document.createElement('div');host.id='elysium-stream-home-v1';
+   host.style.cssText='position:fixed;left:clamp(14px,2vw,36px);bottom:clamp(14px,2vh,36px);z-index:2147483646;pointer-events:auto;display:none';
+   const shadow=host.attachShadow({mode:'closed'}),style=document.createElement('style');
+   style.textContent='button{display:flex;align-items:center;gap:8px;border-radius:12px;padding:11px 16px;font:600 clamp(13px,1.2vw,19px)/1.2 system-ui,sans-serif;color:#eaf8ff;background:linear-gradient(#24435df5,#101c2df5 52%,#08111cf5);border:1px solid #8cc8e8;box-shadow:inset 0 1px #ffffff55,0 4px 14px #0007;cursor:pointer}button:hover,button:focus-visible{outline:2px solid #b7f1ff;outline-offset:3px}svg{width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}';
+   button=document.createElement('button');button.type='button';button.setAttribute('aria-label','Back to Elysium Home');
+   button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9"/></svg><span>Elysium Home</span>';
+   button.addEventListener('click',async()=>{try{const r=await chrome.runtime.sendMessage({type:'home:return'});if(!r?.ok)button.querySelector('span').textContent='Return unavailable'}catch{button.querySelector('span').textContent='Reload this page'}});
+   shadow.append(style,button);document.documentElement.append(host);
+  }else if(!host.isConnected)document.documentElement.append(host);
+  host.style.display=active()?'block':'none';
+  if(!document.hidden)timer=setTimeout(tick,800);
+ }
+ for(const e of ['visibilitychange','fullscreenchange','webkitfullscreenchange','play','pause','ended'])document.addEventListener(e,tick,true);
+ for(const e of ['popstate','hashchange'])addEventListener(e,tick);
+ chrome.runtime.onMessage.addListener(msg=>{if(msg?.type==='home:remove'){disposed=true;clearTimeout(timer);host?.remove();globalThis.__elyHomeOverlayInstalled=false}});
+ tick();
+}
+async function maybeInjectHome(id,url){
+ const row=(await chrome.storage.session.get(HOME_PREFIX+id))[HOME_PREFIX+id];
+ if(!row||!await homeEnabled())return;
+ // Revalidate even when a tab redirects. Never inject onto non-streaming sites.
+ const u=homeURL(url);if(!u||!await chrome.permissions.contains({origins:[homeOrigin(u)]}))return;
+ try{await chrome.scripting.executeScript({target:{tabId:id},func:installStreamingHome})}catch{/* closed/loading/permission-denied tab */}
+}
+chrome.tabs.onUpdated.addListener((id,change,tab)=>{if(change.status==='complete'||change.url)maybeInjectHome(id,change.url||tab.url||'').catch(()=>{})});
+chrome.tabs.onRemoved.addListener(id=>chrome.storage.session.remove(HOME_PREFIX+id).catch(()=>{}));
+chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+ if(msg?.type==='home:state'&&localPage(sender)){homeState().then(reply,()=>reply({ok:false}));return true}
+ if(msg?.type==='home:setup'&&localPage(sender)){
+  (async()=>{const hosts=Array.isArray(msg.urls)?msg.urls.slice(0,60).map(homeURL).filter(Boolean).map(u=>u.hostname):coreHomeHosts;await chrome.storage.session.set({[HOME_SCOPE]:[...new Set(hosts)]});await chrome.tabs.create({url:chrome.runtime.getURL('history.html')});return {ok:true}})().then(reply,()=>reply({ok:false}));return true;
+ }
+ if(msg?.type==='home:launch'&&localPage(sender)&&Number.isInteger(sender.tab?.id)&&HistoryCore.launcher(senderURL(sender))){
+  (async()=>{
+   const u=homeURL(msg.url);if(!u||!await homeEnabled()||!await chrome.permissions.contains({origins:[homeOrigin(u)]}))return {ok:false,notLaunched:true};
+   let tab;try{tab=await chrome.tabs.create({url:u.href,openerTabId:sender.tab.id,active:true})}catch{return {ok:false,notLaunched:true}}
+   // The tab was opened: never ask the caller to replay the launch if storage fails.
+   try{await chrome.storage.session.set({[HOME_PREFIX+tab.id]:{launcherId:sender.tab.id,launcherURL:senderURL(sender)}});await maybeInjectHome(tab.id,tab.url||u.href)}catch{}
+   return {ok:true};
+  })().then(reply,()=>reply({ok:false}));return true;
+ }
+ if(msg?.type==='home:return'&&sender.id===chrome.runtime.id&&!(sender.frameId>0)&&Number.isInteger(sender.tab?.id)&&homeURL(senderURL(sender))){
+  (async()=>{
+   const row=(await chrome.storage.session.get(HOME_PREFIX+sender.tab.id))[HOME_PREFIX+sender.tab.id];
+   if(!row||!HistoryCore.launcher(row.launcherURL)||!await homeEnabled())return {ok:false};
+   try{const home=await chrome.tabs.get(row.launcherId);if(HistoryCore.launcher(home.url)&&home.url.split(/[?#]/)[0]===row.launcherURL.split(/[?#]/)[0]){
+     await chrome.tabs.update(home.id,{active:true});await chrome.windows.update(home.windowId,{focused:true});return {ok:true}
+   }}catch{}
+   const home=await chrome.tabs.create({url:row.launcherURL,active:true});await chrome.windows.update(home.windowId,{focused:true});return {ok:true};
+  })().then(reply,()=>reply({ok:false}));return true;
+ }
+ if(msg?.type==='home:settings'&&sender.id===chrome.runtime.id&&senderURL(sender)===chrome.runtime.getURL('history.html')){
+  (async()=>{
+   if(typeof msg.enabled!=='boolean')return {ok:false};
+   await chrome.storage.local.set({[HOME_PREF]:msg.enabled});
+   if(!msg.enabled){const all=await chrome.storage.session.get(null);for(const key of Object.keys(all).filter(k=>k.startsWith(HOME_PREFIX))){
+     const id=Number(key.slice(HOME_PREFIX.length));if(Number.isInteger(id))await chrome.tabs.sendMessage(id,{type:'home:remove'}).catch(()=>{});await chrome.storage.session.remove(key);
+   }}
+   return homeState();
+  })().then(reply,()=>reply({ok:false}));return true;
+ }
+});

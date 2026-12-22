@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const dir=path.join(__dirname,'../Elysium/Results'),load=n=>fs.readFileSync(path.join(dir,n),'utf8');
+(async()=>{
+ const local={},session={},handlers=[],opened=[],injections=[],activations=[],tabs=new Map([[1,{id:1,url:'file:///fixture/Elysium/Elysium.html',windowId:1}]]);let allowed=true;
+ const store=data=>({get:async k=>k===null?structuredClone(data):({[k]:structuredClone(data[k])}),set:async x=>Object.assign(data,structuredClone(x)),remove:async k=>delete data[k]});
+ const chrome={storage:{local:{...store(local),setAccessLevel:async()=>{}},session:store(session)},runtime:{id:'fixture',getURL:n=>'chrome-extension://fixture/'+n,onMessage:{addListener:f=>handlers.push(f)}},permissions:{contains:async()=>allowed},tabs:{onRemoved:{addListener(){}},onUpdated:{addListener(){}},create:async o=>{const t={id:opened.length+2,url:o.url,windowId:1};opened.push(o);tabs.set(t.id,t);return t},get:async id=>tabs.get(id),update:async(id,o)=>activations.push([id,o]),sendMessage:async()=>{}},windows:{update:async()=>{}},scripting:{executeScript:async o=>injections.push(o.target.tabId)}};
+ const ctx=vm.createContext({chrome,URL,URLSearchParams,crypto:crypto.webcrypto,importScripts:n=>vm.runInContext(load(n),ctx)});
+ vm.runInContext(load('helper.js'),ctx);
+ const send=(msg,url='chrome-extension://fixture/history.html',tab=1)=>new Promise(resolve=>{if(!handlers.some(f=>f(msg,{id:'fixture',url,frameId:0,tab:{id:tab}},resolve)===true))queueMicrotask(()=>resolve(undefined))});
+ const launch={type:'home:launch',url:'https://www.youtube.com/'};
+ assert.equal((await send(launch,tabs.get(1).url)).notLaunched,true);
+ await send({type:'home:settings',enabled:true});
+ assert.equal(await send(launch,'https://www.youtube.com/'),undefined,'normal website cannot launch attributed tab');
+ assert.equal((await send({...launch,url:'https://example.invalid/'},tabs.get(1).url)).notLaunched,true);
+ allowed=false;assert.equal((await send(launch,tabs.get(1).url)).notLaunched,true);allowed=true;
+ assert.equal((await send(launch,tabs.get(1).url)).ok,true);assert.equal(opened.length,1);assert.equal(opened[0].openerTabId,1);assert.deepEqual(injections,[2]);
+ assert.equal((await send({type:'home:return'},'https://www.youtube.com/',77)).ok,false);
+ assert.equal((await send({type:'home:return'},'https://www.youtube.com/',2)).ok,true);assert.equal(activations[0][0],1);
+ await send({type:'home:settings',enabled:false});assert.equal((await send({type:'home:return'},'https://www.youtube.com/',2)).ok,false);
+ console.log('PASS Home overlay launch authorization, optional permission, unrelated tab rejection, exact launcher return and disable');
+})().catch(e=>{console.error(e);process.exit(1)});

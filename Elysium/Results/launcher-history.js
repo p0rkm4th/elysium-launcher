@@ -5,7 +5,9 @@
  const H=HistoryView,main=document.querySelector('body>main'),foot=main?.querySelector('footer');
  if(!foot)return;
  const quick=H.el('aside','ehQuick');quick.hidden=true;
- let mode=active(),state=null;
+ let mode=active(),state=null,homeHosts=new Set(),allowOrdinaryClick=false;
+ async function refreshHome(){const data=await H.request('home:state');homeHosts=new Set(data?.ok&&data.enabled?data.hosts:[])}
+ document.addEventListener('elysium:home-overlay-setup',e=>{e.preventDefault();H.request('home:setup',{urls:[...document.querySelectorAll('#tiles a[href]')].map(a=>a.href)}).then(r=>{if(!r?.ok)window.open('http://127.0.0.1:'+(document.querySelector('#adminSettings')?17661:17660)+'/extensions','_blank','noopener,noreferrer')})});
  const mount=()=>{const before=document.querySelector('#adminView');if(before)before.after(quick);else foot.before(quick)};
  mount();
  function active(){return document.getElementById('play')?.getAttribute('aria-pressed')==='true'?'play':document.getElementById('admin')?.getAttribute('aria-pressed')==='true'?'admin':'watch'}
@@ -53,10 +55,21 @@
   if(e.defaultPrevented||(e.type==='auxclick'&&e.button!==1))return;
   const a=e.target.closest('a[href]');if(!a||!watch.contains(a))return;
   const title=a.getAttribute('aria-label')||a.textContent.trim();
-  H.request('history:record',{kind:'watch',app:true,title,url:a.href}).then(refresh);
+  if(!allowOrdinaryClick)H.request('history:record',{kind:'watch',app:true,title,url:a.href}).then(refresh);
+  // Normal clicks only; modified clicks and middle-click maintain browser behavior.
+  if(allowOrdinaryClick||e.type!=='click'||e.button!==0||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||!chrome.runtime.id)return;
+  let u;try{u=new URL(a.href)}catch{return}
+  if(u.protocol!=='https:'||!homeHosts.has(u.hostname)||u.hostname==='www.amazon.com'&&!/^\/(?:gp\/video|primevideo)(?:\/|$)/.test(u.pathname))return;
+  e.preventDefault();
+  H.request('home:launch',{url:u.href}).then(r=>{
+   if(r?.ok)return;
+   homeHosts.clear();
+   if(r?.notLaunched){allowOrdinaryClick=true;try{a.click()}finally{allowOrdinaryClick=false}}
+   else{entry.title='Home overlay unavailable; click the app again for a normal launch';}
+  });
  }
  watch.addEventListener('click',recordWatch);watch.addEventListener('auxclick',recordWatch);
- window.addEventListener('focus',()=>{refresh();if(modal.open)panel?.refresh()});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();if(modal.open)panel?.refresh()}});
- refresh();
+ window.addEventListener('focus',()=>{refresh();refreshHome();if(modal.open)panel?.refresh()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();refreshHome();if(modal.open)panel?.refresh()}});
+ refresh();refreshHome();
 })();

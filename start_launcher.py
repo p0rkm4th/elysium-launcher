@@ -12,7 +12,7 @@ from urllib.error import URLError
 from urllib.request import build_opener,ProxyHandler
 
 from elysium_update import PORTS, regular
-from desktop_tools import find_brave
+from desktop_tools import find_brave,extend_home_overlay_manifest,extend_private_watch_results
 
 ROOT=Path(__file__).resolve().parent
 
@@ -46,6 +46,12 @@ def main():
     app=ROOT/"Elysium" if (ROOT/"Elysium").is_dir() else ROOT
     entry=regular(app/"Elysium.html")
     channel="private" if (app/"private26.js").is_file() else "public"
+    if channel=="private":
+        # Preserve personal rules and only extend the opt-in host list.
+        try:extend_home_overlay_manifest(app)
+        except (OSError,ValueError,TypeError) as err:print("Helper overlay permissions not migrated: "+str(err),flush=True)
+        try:extend_private_watch_results(app)
+        except (OSError,ValueError,TypeError) as err:print("Search catalog not migrated: "+str(err),flush=True)
     helper=regular(ROOT/"elysium_update.py")
     command=[] if args.no_open else find_brave()
     if not command and not args.no_open:

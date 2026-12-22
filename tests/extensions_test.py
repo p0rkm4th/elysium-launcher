@@ -33,4 +33,31 @@ class Extensions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 repair_extension_stylesheet(Install(root,"private"))
             self.assertFalse((folder.parent/"start.css").exists())
+    def test_private_overlay_and_search_migrate_without_replacing_rules(self):
+        from desktop_tools import extend_home_overlay_manifest,extend_private_watch_results
+        with tempfile.TemporaryDirectory() as tmp:
+            app=Path(tmp);folder=app/"Results";folder.mkdir()
+            manifest={"manifest_version":3,"name":"Elysium Helper","version":"4.4","optional_host_permissions":["https://www.netflix.com/*"],"declarative_net_request":{"rule_resources":[{"id":"tv","path":"rules.json","enabled":True}]}}
+            (folder/"manifest.json").write_text(json.dumps(manifest))
+            (folder/"helper.js").write_text("// ElysiumHomeOverlayV1")
+            self.assertTrue(extend_home_overlay_manifest(app))
+            updated=json.loads((folder/"manifest.json").read_text())
+            self.assertEqual(updated["declarative_net_request"],manifest["declarative_net_request"])
+            self.assertIn("https://www.disneyplus.com/*",updated["optional_host_permissions"])
+            self.assertIn("https://www.crunchyroll.com/*",updated["optional_host_permissions"])
+            self.assertFalse(extend_home_overlay_manifest(app))
+            (folder/"rom-search.js").write_text("// ElysiumSearchCatalogV1")
+            old="""const providers=['netflix.com'];
+if(household&&!providers.some(d=>host===d||host.endsWith('.'+d)))return null;
+if(!household&&[...providers,'paramountplus.com'].includes(host))return null;
+const names=['Netflix'];
+if(branded)urls.unshift(chrome.runtime.getURL('logos/'+logos[idx]+'.png'));
+// keep private logo/TV logic
+"""
+            (folder/"results.js").write_text(old)
+            self.assertTrue(extend_private_watch_results(app))
+            migrated=(folder/"results.js").read_text()
+            self.assertIn("ElysiumWatchSearch.allows",migrated)
+            self.assertIn("// keep private logo/TV logic",migrated)
+            self.assertFalse(extend_private_watch_results(app))
 if __name__=="__main__":unittest.main()

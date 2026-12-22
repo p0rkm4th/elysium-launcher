@@ -17,7 +17,7 @@ function color(key,fallback){const val=fragment.get(key);return /^#[0-9a-f]{6}$/
 const theme={base:blackout?'#000000':color('base','#090c14'),left:color('left','#292041'),right:color('right','#0d363a'),ice:color('ice','#a8e8de')};
 const nextTheme=new URLSearchParams(blackout?{skin:'blackout',...theme}:theme);
 let carried=[];
-const providers=['netflix.com','disneyplus.com','hulu.com','hbomax.com','max.com','primevideo.com','amazon.com','tv.apple.com','music.apple.com','pandora.com'];
+const providers=window.ElysiumWatchSearch?.domains||['netflix.com','disneyplus.com','hulu.com','hbomax.com','max.com','primevideo.com','amazon.com','tv.apple.com','music.apple.com','pandora.com'];
 function destination(raw){
  let url;
  try{
@@ -33,8 +33,8 @@ function destination(raw){
   return {host,url:url.href};
  }
  // Enforce exclusions even if Yandex drops part of a long query.
- if(!household&&[...providers,'paramountplus.com','peacocktv.com','starz.com','amcplus.com'].some(d=>host===d||host.endsWith('.'+d)))return null;
- if(household&&!providers.some(d=>host===d||host.endsWith('.'+d)))return null;
+ if(!household&&[...(window.ElysiumWatchSearch?.openExcluded||providers),'paramountplus.com','peacocktv.com','starz.com','amcplus.com'].some(d=>host===d||host.endsWith('.'+d)))return null;
+ if(household&&!(window.ElysiumWatchSearch?window.ElysiumWatchSearch.allows(url,params.get('providers')):providers.some(d=>host===d||host.endsWith('.'+d))))return null;
  if(household&&host==='amazon.com'&&!/^\/(gp\/video|video|detail)\//.test(url.pathname))return null;
  return {host,url:url.href}
 }
@@ -86,7 +86,7 @@ function rank(rows){
  }
  return first.concat(extra)
 }
-const names=['Netflix','Disney+','Hulu','HBO Max','HBO Max','Prime Video','Prime Video','Apple TV','Apple Music','Pandora'];
+const names=window.ElysiumWatchSearch?.names||['Netflix','Disney+','Hulu','HBO Max','HBO Max','Prime Video','Prime Video','Apple TV','Apple Music','Pandora'];
 // Mount outside the hidden page. Never wait for the engine's load event.
 render([]);
 function render(rows){
