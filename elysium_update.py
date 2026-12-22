@@ -648,6 +648,7 @@ def serve(root, channel):
                         main+='<p><a href="/extensions">Open Helper setup instructions</a> · In Brave, enter <code>brave://extensions/</code> in the address bar.</p>'
                     if play_lines or (play_job is not None and play_job.is_alive()):
                         main+='<p><a href="/play">View Play software setup progress</a></p>'
+            if desktop:main+=form("restart-helper","Restart local helper without reopening Elysium")
             if wallpaper:
                 undo=""
                 if os.name=="nt":
@@ -842,7 +843,7 @@ def serve(root, channel):
             u = urlsplit(self.path)
             if self.good_host() and u.path=="/status":
                 identity=hashlib.sha256(os.path.normcase(str(install.root.resolve())).encode("utf-8")).hexdigest()
-                body=json.dumps({"service":"elysium-helper","channel":channel,"install":identity}).encode()
+                body=json.dumps({"service":"elysium-helper","channel":channel,"install":identity,"instance":hashlib.sha256(nonce.encode()).hexdigest()[:24]}).encode()
                 self.send_response(200);self.send_header("Content-Type","application/json")
                 self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)))
                 self.end_headers();self.wfile.write(body);return
@@ -881,7 +882,13 @@ def serve(root, channel):
                 self.send_error(403)
                 return
             try:
-                if self.path=="/setup-pause":
+                if self.path=="/restart-helper":
+                    if (play_job is not None and play_job.is_alive()) or sleep_timer.remaining() is not None:
+                        self.page("Helper restart postponed: finish Play Setup or cancel the active sleep timer first.",desktop=True)
+                    else:
+                        self.page("Restarting local Elysium helper. Your launcher tab remains open.",desktop=True)
+                        restart=True;relaunch=True
+                elif self.path=="/setup-pause":
                     if play_job is not None and play_job.is_alive():
                         self.page("Finish Play Setup before repairing Elysium.")
                     else:

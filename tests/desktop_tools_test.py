@@ -44,6 +44,43 @@ class Desktop(TestCase):
             self.assertTrue(call.call_args.kwargs["env"]["ELYSIUM_LINK_SCRIPT"].endswith("start_launcher.py"))
             self.assertIn("DesktopDirectory",call.call_args.args[0][-1])
 
+    def test_recovery_protocol_is_edition_scoped_and_rejects_other_actions(self):
+        import start_launcher as launcher
+        token="a"*32
+        self.assertEqual(launcher.recovery_request("elysium-helper-public://recover/"+token,"public"),token)
+        for invalid in ("elysium-helper-private://recover/"+token,"elysium-helper-public://recover/"+token+"?cmd=bad","elysium-helper-public://recover/../bad"):
+            with self.assertRaises(ValueError):launcher.recovery_request(invalid,"public")
+        with tempfile.TemporaryDirectory() as t:
+            p=Path(t);(p/"start_launcher.py").touch()
+            scheme,command=d.helper_protocol_command(p,"public",os.name=="nt")
+            self.assertEqual(scheme,"elysium-helper-public")
+            self.assertIn("--recover-uri",command)
+            self.assertIn(str(p.resolve()/"start_launcher.py"),command)
+
+    def test_recovery_protocol_registration_preserves_other_owner(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t)/"Elysium A";root.mkdir();(root/"start_launcher.py").touch()
+            if os.name=="nt":
+                import winreg
+                scheme=d.helper_protocol_scheme("private");key=r"Software\Classes"+chr(92)+scheme
+                try:
+                    self.assertTrue(d.register_helper_protocol(root,"private"))
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key+r"\shell\open\command") as k:
+                        self.assertIn("--recover-uri",winreg.QueryValueEx(k,None)[0])
+                    other=Path(t)/"Elysium B";other.mkdir();(other/"start_launcher.py").touch()
+                    with self.assertRaises(ValueError):d.register_helper_protocol(other,"private")
+                finally:d.remove_helper_protocol(root,"private")
+                with self.assertRaises(FileNotFoundError):winreg.OpenKey(winreg.HKEY_CURRENT_USER,key)
+            else:
+                with patch.dict(os.environ,{"XDG_DATA_HOME":t}),patch.object(d.shutil,"which",return_value="/usr/bin/xdg-mime"),patch.object(d.subprocess,"check_output",return_value=""),patch.object(d.subprocess,"run"):
+                    self.assertTrue(d.register_helper_protocol(root,"private"))
+                    desktop=Path(t)/"applications/elysium-helper-private.desktop"
+                    self.assertIn(" --recover-uri %u",desktop.read_text(encoding="utf-8"))
+                    other=Path(t)/"Elysium B";other.mkdir();(other/"start_launcher.py").touch()
+                    with self.assertRaises(ValueError):d.register_helper_protocol(other,"private")
+                    d.remove_helper_protocol(other,"private");self.assertTrue(desktop.exists())
+                    d.remove_helper_protocol(root,"private");self.assertFalse(desktop.exists())
+
     def test_future_native_version_apply_and_rollback(self):
         buf=io.BytesIO()
         with zipfile.ZipFile(buf,"w") as z:

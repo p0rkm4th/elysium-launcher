@@ -13,6 +13,12 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict'),fs=
    const bounds=await dialog.evaluate(d=>({scroll:d.scrollWidth,client:d.clientWidth}));
    assert.ok(bounds.scroll<=bounds.client+2,JSON.stringify(bounds));
    if(viewport.width===1280)await p.screenshot({path:path.join(root,edition+'-settings.png')});
+   await panel.locator('[data-helper-recovery] summary').click();
+   // Simulate OS protocol invocation, not a fake browser navigation.
+   await p.evaluate(()=>{const original=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('elysium-helper-')){const request=this.href.split('/').filter(Boolean).at(-1);window.recoveryLink=this.href;window.ElysiumHelperRecovery={request,state:'ready',message:'Local helper restarted and verified.'};return}return original.call(this)}});
+   const before=p.url();await panel.getByRole('button',{name:'Restart local helper',exact:true}).click();
+   await panel.getByText('Local helper restarted and verified.',{exact:true}).waitFor();
+   assert.equal(p.url(),before);assert.match(await p.evaluate(()=>recoveryLink),new RegExp('elysium-helper-'+edition+'://recover/[a-f0-9]{32}'));
    const open=p.waitForEvent('popup');await panel.getByRole('button',{name:'Browser extensions'}).click();
    const q=await open;await q.waitForURL('http://127.0.0.1:'+port+'/extensions');
    await q.getByRole('heading',{name:'Browser extensions'}).waitFor();

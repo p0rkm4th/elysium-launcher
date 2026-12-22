@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class SetupEntry(unittest.TestCase):
     def test_windows_zip_entry_uses_same_bootstrap_and_keeps_errors_visible(self):
         cmd = (ROOT/'Setup-Elysium-Windows.cmd').read_text()
-        readme = (ROOT/'README.md').read_text()
+        readme = (ROOT/'README.md').read_text(encoding='utf-8')
         command = re.search(r'^powershell\.exe .*? -Command "(.*)"$',cmd,re.M).group(1)
         original = readme.split('```powershell\n',1)[1].split('\n```',1)[0]
         self.assertTrue(command.startswith(original.split('; $t=Join-Path $env:TEMP',1)[0]))

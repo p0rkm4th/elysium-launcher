@@ -7,6 +7,7 @@
  const quick=H.el('aside','ehQuick');quick.hidden=true;
  let mode=active(),state=null,homeHosts=new Set(),allowOrdinaryClick=false;
  async function refreshHome(){const data=await H.request('home:state');homeHosts=new Set(data?.ok&&data.enabled?data.hosts:[])}
+ document.addEventListener('elysium:restart-browser-helper',e=>{e.preventDefault();H.request('helper:reload')});
  document.addEventListener('elysium:home-overlay-setup',e=>{e.preventDefault();H.request('home:setup',{urls:[...document.querySelectorAll('#tiles a[href]')].map(a=>a.href)}).then(r=>{if(!r?.ok)window.open('http://127.0.0.1:'+(document.querySelector('#adminSettings')?17661:17660)+'/extensions','_blank','noopener,noreferrer')})});
  const mount=()=>{const before=document.querySelector('#adminView');if(before)before.after(quick);else foot.before(quick)};
  mount();

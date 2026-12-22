@@ -213,6 +213,7 @@ async function maybeInjectHome(id,url){
 chrome.tabs.onUpdated.addListener((id,change,tab)=>{if(change.status==='complete'||change.url)maybeInjectHome(id,change.url||tab.url||'').catch(()=>{})});
 chrome.tabs.onRemoved.addListener(id=>chrome.storage.session.remove(HOME_PREFIX+id).catch(()=>{}));
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+ if(msg?.type==='helper:reload'&&localPage(sender)){reply({ok:true});setTimeout(()=>chrome.runtime.reload(),150);return true}
  if(msg?.type==='home:state'&&localPage(sender)){homeState().then(reply,()=>reply({ok:false}));return true}
  if(msg?.type==='home:setup'&&localPage(sender)){
   (async()=>{const hosts=Array.isArray(msg.urls)?msg.urls.slice(0,60).map(homeURL).filter(Boolean).map(u=>u.hostname):coreHomeHosts;await chrome.storage.session.set({[HOME_SCOPE]:[...new Set(hosts)]});await chrome.tabs.create({url:chrome.runtime.getURL('history.html')});return {ok:true}})().then(reply,()=>reply({ok:false}));return true;

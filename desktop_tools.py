@@ -189,6 +189,92 @@ def make_shortcut(root,accent="b0e7f0"):
 
 
 
+def helper_protocol_scheme(channel):
+    if channel not in ("public","private"):raise ValueError("Invalid helper edition.")
+    return "elysium-helper-"+channel
+
+
+def helper_protocol_command(root,channel,windows=False):
+    from elysium_update import regular
+    scheme=helper_protocol_scheme(channel)
+    root=root.resolve()
+    script=regular(root/"start_launcher.py")
+    python=Path(sys.executable).resolve()
+    if windows and (python.parent/"pythonw.exe").is_file():python=python.parent/"pythonw.exe"
+    # Desktop Exec and registry command strings are literal argv, no shell.
+    if any(any(c in str(part) for c in '\n\r"\x00%') for part in (python,script)):
+        raise ValueError("Install path cannot be registered as a helper link.")
+    if not windows and any(any(c in str(part) for c in '\\$`') for part in (python,script)):
+        raise ValueError("Install path cannot be registered as a desktop link.")
+    return scheme,f'"{python}" "{script}" --recover-uri '+('"%1"' if windows else '%u')
+
+
+def register_helper_protocol(root,channel):
+    """User-scoped, edition-specific association. Never take another install's link."""
+    from elysium_update import atomic,regular,Install
+    root=root.resolve()
+    scheme,command=helper_protocol_command(root,channel,os.name=="nt")
+    marker=str(root)
+    if os.name=="nt":
+        import winreg
+        key=r"Software\Classes"+chr(92)+scheme
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key) as k:
+                try:owner=winreg.QueryValueEx(k,"ElysiumOwner")[0]
+                except OSError:owner=None
+                if owner!=marker:raise ValueError("Another installation owns the helper recovery link.")
+        except FileNotFoundError:pass
+        # Avoid overriding a machine-level or foreign handler.
+        try:
+            with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT,scheme) as k:
+                try:owner=winreg.QueryValueEx(k,"ElysiumOwner")[0]
+                except OSError:owner=None
+                if owner!=marker:raise ValueError("Another application owns the helper recovery link.")
+        except FileNotFoundError:pass
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER,key) as k:
+            winreg.SetValueEx(k,None,0,winreg.REG_SZ,"URL:Elysium Helper Recovery ("+channel+")")
+            winreg.SetValueEx(k,"URL Protocol",0,winreg.REG_SZ,"")
+            winreg.SetValueEx(k,"ElysiumOwner",0,winreg.REG_SZ,marker)
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER,key+r"\shell\open\command") as k:
+            winreg.SetValueEx(k,None,0,winreg.REG_SZ,command)
+        return True
+    if not sys.platform.startswith("linux"):return False
+    mime=shutil.which("xdg-mime")
+    if not mime:return False
+    data=Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local/share")).resolve()
+    apps=data/"applications";desktop=apps/(scheme+".desktop");kind="x-scheme-handler/"+scheme
+    current=subprocess.check_output([mime,"query","default",kind],text=True,timeout=10).strip()
+    if current and current!=desktop.name:raise ValueError("Another desktop application owns the helper recovery link.")
+    owner="# Elysium helper recovery owner: "+marker
+    if desktop.exists() or desktop.is_symlink():
+        old=regular(desktop).read_text(encoding="utf-8")
+        if owner not in old.splitlines():raise ValueError("Another installation owns the helper recovery entry.")
+    apps.mkdir(parents=True,exist_ok=True);Install.directory(apps)
+    body=f"[Desktop Entry]\n{owner}\nType=Application\nName=Elysium Helper Recovery ({channel})\nExec={command}\nNoDisplay=true\nTerminal=false\nMimeType={kind};\n"
+    if not desktop.is_file() or desktop.read_text(encoding="utf-8")!=body:atomic(desktop,body.encode("utf-8"))
+    if current!=desktop.name:subprocess.run([mime,"default",desktop.name,kind],timeout=10,check=True)
+    return True
+
+
+def remove_helper_protocol(root,channel):
+    root=root.resolve();scheme=helper_protocol_scheme(channel);owner=str(root)
+    if os.name=="nt":
+        import winreg
+        key=r"Software\Classes"+chr(92)+scheme
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key) as k:
+                if winreg.QueryValueEx(k,"ElysiumOwner")[0]!=owner:return
+            for suffix in (r"\shell\open\command",r"\shell\open",r"\shell",""):
+                try:winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key+suffix)
+                except FileNotFoundError:pass
+        except OSError:return
+    elif sys.platform.startswith("linux"):
+        data=Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local/share")).resolve()
+        desktop=data/"applications"/(scheme+".desktop")
+        if desktop.is_file() and not desktop.is_symlink() and "# Elysium helper recovery owner: "+owner in desktop.read_text(encoding="utf-8").splitlines():
+            desktop.unlink()
+
+
 def _valid_dns(name):
     return len(name)<=253 and bool(re.fullmatch(r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?",name))
 
@@ -929,6 +1015,8 @@ def prepare_personalization_restore(install):
 def schedule_uninstall(install,backup):
     from elysium_update import atomic,regular
     root=managed_install(install)
+    try:remove_helper_protocol(root,install.channel)
+    except (OSError,ValueError):pass
     # A separate process starts outside the installation and waits for the
     # helper to exit. Rename first, then delete the uniquely owned directory.
     token=__import__("uuid").uuid4().hex

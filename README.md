@@ -412,3 +412,20 @@ apps begin disabled, and enabling an app adds it to the selected
 zero-provider selection never opens an unrestricted search. Search results
 are filtered against the selected domains; indexing, regions and
 subscriptions determine actual title availability. Open web remains separate.
+
+### Restart helpers without closing Elysium
+
+In Settings, expand **Helper recovery**. **Restart local helper** opens
+the operating system's per-user Elysium recovery link, starts the local
+service if stopped, or restarts the verified service if already running.
+Brave may ask for permission to open the link. The installed launcher
+registers the edition-specific link during setup/update; it accepts only
+a fixed recovery action and a random status ID. No command, file path,
+or arbitrary parameter can be passed through the link. Active Play Setup
+or a scheduled sleep timer postpones a restart. The current Elysium tab
+is left open and displays the recovery outcome.
+
+**Restart browser Helper** reloads the existing extension when reachable
+and refreshes the current Elysium tab. If Brave has disabled the extension,
+enable it in Browser extensions first; the website cannot override a
+browser extension permission or installation decision.

@@ -65,6 +65,32 @@ class TestChannelHTTP(unittest.TestCase):
                     self.assertTrue(install.rollback());self.assertEqual(install.test_revision,1)
                 finally:
                     if proc.poll() is None:proc.terminate();proc.wait(timeout=5)
+    def test_authenticated_restart_action_closes_service_for_relaunch(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);app=root/"Elysium";app.mkdir();(app/"Elysium.html").touch()
+            (root/"elysium-version.txt").write_text("40")
+            with socket.socket() as sk:sk.bind(("127.0.0.1",0));port=sk.getsockname()[1]
+            code=("from pathlib import Path;import elysium_update as u,desktop_tools as d;"
+                  f"u.PORTS['public']={port};d.wol_marker=lambda i:None;assert u.serve(Path({str(root)!r}),'public') is True")
+            proc=subprocess.Popen([sys.executable,"-B","-c",code],cwd=Path(u.__file__).parent,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            try:
+                origin=f"http://127.0.0.1:{port}";opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                for _ in range(60):
+                    try:
+                        with opener.open(origin+"/desktop",timeout=.5) as res:page=res.read().decode()
+                        break
+                    except OSError:time.sleep(.1)
+                else:self.fail("Local helper did not start.")
+                token=re.search(r'name="token" value="([A-Za-z0-9_-]+)"',page)[1]
+                with self.assertRaises(urllib.error.HTTPError) as invalid:
+                    opener.open(urllib.request.Request(origin+"/restart-helper",data=b"token=bad",headers={"Origin":origin}),timeout=3)
+                self.assertEqual(invalid.exception.code,403)
+                with opener.open(urllib.request.Request(origin+"/restart-helper",data=("token="+token).encode(),headers={"Origin":origin}),timeout=5) as res:
+                    self.assertIn("Restarting local Elysium helper",res.read().decode())
+                proc.wait(timeout=5);self.assertEqual(proc.returncode,0)
+            finally:
+                if proc.poll() is None:proc.terminate();proc.wait(timeout=5)
+
     def test_native_main_restarts_only_after_update(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as d:

@@ -833,7 +833,38 @@ function attachSettings40(){
   const open=make('button','Browser extensions');open.type='button';
   open.onclick=()=>window.open('http://127.0.0.1:'+(personal?17661:17660)+'/extensions','_blank','noopener,noreferrer');
   const home=make('button','Streaming Home overlay');home.type='button';home.onclick=()=>{if(document.dispatchEvent(new Event('elysium:home-overlay-setup',{cancelable:true})))open.onclick()};
-  grid.append(...buttons,open,home);section.append(title,grid,hint);return section;
+  grid.append(...buttons,open,home);
+  const recovery=make('details');recovery.dataset.helperRecovery='';recovery.append(make('summary','Helper recovery'));
+  const result=make('p','');result.setAttribute('role','status');
+  const local=make('button','Restart local helper');local.type='button';
+  local.onclick=()=>{
+   if(local.disabled)return;const request=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+   local.disabled=true;result.textContent='Starting recovery. Allow Elysium Helper Recovery if Brave asks.';
+   const url='elysium-helper-'+(personal?'private':'public')+'://recover/'+request;
+   const a=document.createElement('a');a.href=url;document.body.append(a);a.click();a.remove();
+   const deadline=Date.now()+35000;let timer;
+   const done=text=>{clearTimeout(timer);local.disabled=false;result.textContent=text};
+   function poll(){
+    if(!recovery.isConnected||!recovery.closest('dialog')?.open){local.disabled=false;return}
+    if(Date.now()>deadline){done('No recovery response. Open the installed Elysium launcher once to register its recovery link, then try again.');return}
+    const probe=document.createElement('script');probe.src=new URL('helper-recovery-status.js?at='+Date.now(),location.href).href;
+    const next=()=>{probe.remove();const value=window.ElysiumHelperRecovery;
+     if(value?.request===request&&['ready','busy','failed'].includes(value.state)){done(value.message);return}
+     timer=setTimeout(poll,850)
+    };
+    probe.onload=next;probe.onerror=next;document.head.append(probe)
+   }
+   timer=setTimeout(poll,1000);
+  };
+  const browser=make('button','Restart browser Helper');browser.type='button';browser.onclick=()=>{
+   // The page itself cannot enable a disabled extension. A live content script
+   // can reload its own worker; otherwise reloading this same tab reconnects it.
+   result.textContent='Reconnecting the browser Helper and refreshing this tab…';
+   document.dispatchEvent(new Event('elysium:restart-browser-helper',{cancelable:true}));
+   setTimeout(()=>location.reload(),1500)
+  };
+  recovery.append(make('p','Local helper restarts without opening a second Elysium tab. Browser Helper refreshes this tab; if disabled in Brave, enable it from Browser extensions.'),local,browser,result);
+  section.append(title,grid,hint,recovery);return section;
  }
  if(publicSettings){
   const buttons=['elysiumUpdate','elysiumPlaySetup','elysiumDesktop'].map(id=>document.getElementById(id)).filter(Boolean);
@@ -2515,5 +2546,5 @@ function installWatchSearch(){
  }
  attach();new MutationObserver(()=>{if(host.open)attach()}).observe(host,{childList:true,subtree:true});
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installWatchSearch,{once:true});else installWatchSearch();
+if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEventListener('DOMContentLoaded',installWatchSearch,{once:true});else installWatchSearch();
 })();
