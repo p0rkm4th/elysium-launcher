@@ -49,7 +49,30 @@ function getLayers(p,onLoad){
   }catch{/* Canvas remains usable with source art if a browser denies pixel reads. */}
   return c;
  });
- cache={key:p.key,layers};return layers;
+ // Expand the pixel panorama once per palette. The legacy edition retains its
+ // original strip dimensions; public can scroll the added full district at
+ // native scale. Both get additional landmarks and roads.
+ const personal=!!document.querySelector('#adminSettings');
+ const extended=layers.map((source,i)=>{
+  const c=document.createElement('canvas'),w=source.width,h=source.height;
+  c.width=personal?w:w*2;c.height=h;const x=c.getContext('2d');if(!x)return source;
+  x.drawImage(source,0,0);if(!personal)x.drawImage(source,w,0);
+  const start=personal?Math.floor(w*.43):w,span=c.width-start;
+  const tint=(color)=>rgb(pixel(...color,p)),rect=(color,a,b,d,e)=>{x.fillStyle=tint(color);x.fillRect(Math.round(a),Math.round(b),Math.round(d),Math.round(e))};
+  // Towers, temple pediments, an aqueduct, mausoleums, stairs and river lamps.
+  const line=i?Math.floor(h*.62):Math.floor(h*.84);
+  for(let n=0;n<7;n++){
+   const a=start+span*(n+.12)/7,bw=Math.min(92,span/9),t=Math.floor(h*(i?.15:.25)+(n%3)*h*.045),top=line-t;
+   rect([22,22,34],a,top,bw,t);rect([52,43,65],a+5,top+5,bw-10,t-5);
+   if(n%3===0){for(let j=0;j<7;j++)rect([31,25,38],a+j*4,top-j*3,bw-j*8,3)}
+   else if(n%3===1){rect([23,24,38],a+bw*.4,top-16,bw*.2,16);rect([83,72,105],a+bw*.48,top-27,2,14)}
+   else {for(let j=0;j<3;j++)rect([31,25,38],a+j*bw/3,top-6,bw/5,7)}
+   for(let row=0;row<Math.floor(t/12);row++)for(let col=0;col<4;col++)if((n+row+col)%3!==0)rect([192,145,135],a+9+col*(bw-16)/4,top+8+row*12,3,5);
+  }
+  if(i){for(let a=start;a<c.width;a+=55){rect([35,26,40],a,line+4,48,5);rect([69,47,72],a+3,line+9,7,13);rect([167,124,132],a+5,line+9,3,3)}}
+  return c;
+ });
+ cache={key:p.key,layers:extended};return extended;
 }
 function actors(p){
  return {shadow:rgb(pixel(13,17,24,p)),hull:rgb(pixel(75,56,83,p)),rim:rgb(pixel(177,125,146,p)),wake:rgb(pixel(51,43,69,p)),oar:rgb(pixel(146,113,126,p)),lantern:rgb(p.black?[161,161,164]:mix(p.ice,[255,255,255],.29)),
@@ -995,7 +1018,7 @@ function attachPersonalizationNext(){
  const personal=!!document.querySelector('#adminSettings'),publicSettings=document.querySelector('#settings');
  if(!personal&&!publicSettings)return;
  const edition=personal?'private':'public';
- const keys=['hauntTV','elysiumThemeUsage21','elysium.public.profile.v1','elysium.public.usage.v1','elysium.texture.v1','elysium.surface.v1','elysium.wallpaper.source.v1','elysium.wallpaper.image.v1','elysium.wallpaper.adaptive.v1','elysium.controller.mapping.v1','elysiumPlayScope27','elysium.underworld.activity.v1','elysium.layout.v1','elysium.couch.calibration.v1','elysium.workshop.palette.v1'].filter(k=>personal?!k.startsWith('elysium.public.'):k!=='hauntTV');
+ const keys=['hauntTV','elysiumThemeUsage21','elysium.public.profile.v1','elysium.public.usage.v1','elysium.texture.v1','elysium.surface.v1','elysium.wallpaper.source.v1','elysium.wallpaper.image.v1','elysium.wallpaper.adaptive.v1','elysium.controller.mapping.v1','elysiumPlayScope27','elysium.underworld.activity.v1','elysium.idle.studio.v1','elysium.idle.image.v1','elysium.layout.v1','elysium.couch.calibration.v1','elysium.workshop.palette.v1'].filter(k=>personal?!k.startsWith('elysium.public.'):k!=='hauntTV');
  function exportAndUninstall(){
   try{
    const values={};for(const k of keys){const v=localStorage.getItem(k);if(v!==null)values[k]=v}
@@ -2229,3 +2252,208 @@ if(document.body)attachTVControlsNext();
 
 // One centered Watch/Play History glyph, including legacy personal skins.
 (()=>{const css=document.createElement('style');css.textContent='#elyHistoryEntry{display:grid!important;place-items:center!important;padding:0!important}#elyHistoryEntry[hidden]{display:none!important}#elyHistoryEntry::before,#elyHistoryEntry::after{content:none!important;display:none!important}#elyHistoryEntry>svg{grid-area:1/1;width:clamp(18px,2vw,30px)!important;height:clamp(18px,2vw,30px)!important}';document.head.append(css)})();
+
+/* Idle studio: deliberately separate from the desktop wallpaper. Both editions
+ * share one visible-only renderer. Original pixel scenes are homages, not ripped
+ * game sprites. Museum art is requested only in Art mode. */
+(function(){
+'use strict';
+const key='elysium.idle.studio.v1',imageKey='elysium.idle.image.v1';
+const scenes=[
+ ['haunt','Haunt Glance · Underworld','Classic'],
+ ['gallery','Framed art gallery','Art'],
+ ['personal','Personal artwork / GIF','Art'],
+ ['zelda','Twilight ruins · Zelda inspired','Franchise'],
+ ['pokemon','Lavender dusk · Pokémon inspired','Franchise'],
+ ['castlevania','Crimson keep · Castlevania inspired','Franchise'],
+ ['metroid','Alien caverns · Metroid inspired','Franchise'],
+ ['cyber','Neon district · Cyberpunk inspired','Franchise'],
+ ['ghibli','Windward station · Ghibli inspired','Franchise'],
+ ['skyrim','Northern peaks · Skyrim inspired','Franchise'],
+ ['minecraft','Blockworld night · Minecraft inspired','Franchise'],
+ ['silent','Fogbound town · Silent Hill inspired','Franchise'],
+ ['lunar','Lunar observatory','Science'],
+ ['orbit','Orbital command · UTC','Science'],
+ ['solar','Solar system · Earth observatory','Science'],
+ ['chronos','Chronometric station · World time','Science'],
+ ['deep','Deep space scope','Science']
+];
+const read=k=>{try{return localStorage.getItem(k)}catch{return null}},write=(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}};
+const defaults={mode:'haunt',frame:'walnut',mat:'ivory',brightness:75,interval:10,caption:false,painting:0};
+let conf={...defaults};try{const c=JSON.parse(read(key));if(c&&typeof c==='object') for(const k of Object.keys(defaults))if(typeof c[k]===typeof defaults[k])conf[k]=c[k]}catch{}
+const valid=(v,choices,d)=>choices.includes(v)?v:d;
+conf.mode=valid(conf.mode,scenes.map(s=>s[0]),'haunt');
+conf.frame=valid(conf.frame,['walnut','black','white','gold','none'],'walnut');
+conf.mat=valid(conf.mat,['ivory','charcoal','white','none'],'ivory');
+conf.brightness=Math.max(35,Math.min(100,conf.brightness||75));conf.interval=valid(conf.interval,[1,5,10,30,60,0],10);
+const mk=(tag,txt)=>{let e=document.createElement(tag);if(txt)e.textContent=txt;return e};
+const choose=(a,b)=>{conf[a]=b;write(key,JSON.stringify(conf));};
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const personal=()=>!!document.querySelector('#adminSettings');
+const overlay=()=>document.querySelector('#idleOverlay,#screen');
+let stage,renderTimer=0,rotateTimer=0,epoch=0,aborter,active='',index=Math.max(0,Math.min(4,Math.floor(conf.painting)||0));
+const stop=()=>{++epoch;clearTimeout(renderTimer);clearTimeout(rotateTimer);aborter?.abort();aborter=null;stage?.remove();stage=null;active='';};
+const visible=()=>!document.hidden&&overlay()&&!overlay().hidden;
+const effect=()=>reduced.matches||document.body.dataset.effects==='still'||(personal()&&typeof prefs!=='undefined'&&prefs.effects==='still')?'still':document.body.dataset.effects==='low'?'low':'adaptive';
+const css=mk('style');css.textContent=`
+#elyIdleStudio{position:absolute;inset:0;z-index:30;overflow:hidden;background:#05070b;display:grid;place-items:center;color:#deefff;isolation:isolate;pointer-events:none}
+#elyIdleStudio canvas.sceneIdle{width:100%;height:100%;object-fit:fill;image-rendering:pixelated}
+#elyIdleStudio .sceneLabel{position:absolute;bottom:5%;left:5%;font-size:clamp(13px,1.6vw,25px);text-shadow:0 2px 6px #000;letter-spacing:.14em;font-weight:500}
+#elyIdleStudio .artWall{width:100%;height:100%;display:grid;place-items:center;background:#1b1917;position:relative}
+#elyIdleStudio .artFrame{box-sizing:border-box;width:94%;height:92%;border:clamp(8px,1.2vw,30px) solid var(--frame);background:var(--mat);padding:var(--matpad);display:grid;place-items:center;box-shadow:inset 0 0 7px #0009,0 5px 20px #0007}
+#elyIdleStudio .artFrame img{position:static!important;width:100%;height:100%;min-width:0;min-height:0;max-width:100%;max-height:100%;object-fit:contain!important;filter:brightness(var(--artlight));border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important}
+#elyIdleStudio .artCredit{position:absolute;bottom:1.5%;left:5%;right:5%;text-align:center;color:#eee;font-size:clamp(11px,1.15vw,20px);text-shadow:0 1px 3px #000}
+#elyIdleStudio .scienceConsole{width:90%;height:84%;display:grid;grid-template-columns:1.4fr 1fr;gap:4%;align-items:center;border:1px solid #64b5d877;padding:3%;background:linear-gradient(120deg,#081824ec,#030910);box-sizing:border-box;font:clamp(12px,1.6vw,27px) ui-monospace,monospace;box-shadow:0 0 50px #2985af19}
+#elyIdleStudio .scienceConsole svg{width:100%;height:auto;max-height:70vh}
+#elyIdleStudio .scienceReadout{min-width:0;align-self:center;color:#a2e6ff}
+#elyIdleStudio .scienceReadout h2{font-size:1.3em;letter-spacing:.12em;margin:0 0 1em}
+#elyIdleStudio .scienceReadout p{font-size:1em;margin:.55em 0;padding:.4em 0;border-bottom:1px solid #64b5d844;white-space:normal}
+#elyIdleStudio .scienceReadout b{display:block;font-size:1.35em;color:#f4f7ed;font-weight:500}
+#elyIdleStudio .scienceReadout small{display:block;font-size:.62em;line-height:1.5;color:#a2bccc}
+#elyIdleStudio .idleReturn{position:absolute;right:2%;top:2%;opacity:0;pointer-events:auto;z-index:2}
+#elyIdleStudio .idleReturn:focus-visible,#elyIdleStudio .idleReturn:hover{opacity:1}
+[data-idle-studio-panel]{margin:12px 0;padding:12px;border:1px solid var(--aeroEdge,#8bc3ea50);border-radius:12px}
+[data-idle-studio-panel] label{display:flex!important;align-items:center;justify-content:space-between;gap:12px;margin:10px 0}
+[data-idle-studio-panel] :is(select,input){min-width:0;max-width:65%;width:auto}
+[data-idle-studio-panel] summary{cursor:pointer;font-weight:600}
+`;document.head.append(css);
+const palette={
+ zelda:['#0d2521','#40564b','#77815e','#ceb36a','#182d25'],
+ pokemon:['#19172e','#514268','#9883af','#e8c5ec','#29243b'],
+ castlevania:['#1b1128','#402337','#884252','#ef7060','#211925'],
+ metroid:['#061e24','#144248','#375b66','#5be8ce','#19312a'],
+ cyber:['#0c1025','#3f2058','#1f5571','#f965bc','#1b1f36'],
+ ghibli:['#172f41','#55787e','#b1b998','#ffda9f','#354f45'],
+ skyrim:['#142637','#456477','#b1c5d1','#a4dcff','#1b3642'],
+ minecraft:['#102d35','#214b4a','#426b50','#c6e495','#1c392b'],
+ silent:['#242829','#5c6563','#abb0a4','#d9ccab','#333837']
+};
+function drawScene(id){
+ const can=mk('canvas');can.className='sceneIdle';can.width=480;can.height=270;stage.append(can);
+ const bg=mk('canvas');bg.width=480;bg.height=270;const x=bg.getContext('2d'),ctx=can.getContext('2d'),p=palette[id],w=480,h=270;
+ if(!x||!ctx)return;let rand=0;for(const ch of id)rand=rand*31+ch.charCodeAt(0);
+ const r=()=>{rand=(Math.imul(rand,1664525)+1013904223)|0;return (rand>>>0)/4294967296};
+ const rect=(c,a,b,d,e)=>{x.fillStyle=c;x.fillRect(a,b,d,e)};
+ for(let y=0;y<h;y+=3){x.fillStyle=p[y<100?0:1];x.globalAlpha=.8+(y%9)*.018;x.fillRect(0,y,w,3)}x.globalAlpha=1;
+ for(let i=0;i<90;i++)rect(p[2],Math.floor(r()*w),Math.floor(r()*105),r()>.9?2:1,1);
+ x.fillStyle=p[3];x.beginPath();x.arc(360,54,id==='castlevania'?30:20,0,Math.PI*2);x.fill();
+ for(let i=0;i<12;i++){const a=i*48-40,peak=50+r()*75;x.fillStyle=p[1];x.beginPath();x.moveTo(a,170);x.lineTo(a+42,peak);x.lineTo(a+93,170);x.fill();if(id==='skyrim'){x.fillStyle=p[2];x.beginPath();x.moveTo(a+42,peak);x.lineTo(a+24,peak+33);x.lineTo(a+59,peak+32);x.fill()}}
+ rect(p[4],0,172,w,98);
+ // Each homage has a different silhouette, not merely a recolor.
+ if(id==='skyrim'||id==='ghibli'||id==='minecraft'){for(let i=0;i<14;i++){let a=i*38+r()*10,b=162+r()*16;rect(p[0],a,b-27,5,32);if(id==='minecraft'){rect(p[1],a-9,b-35,24,21);rect(p[2],a-5,b-31,12,6)}else for(let t=0;t<4;t++)rect(p[1],a-3-t*3,b-35+t*7,10+t*6,8)}}
+ if(id==='metroid'){for(let i=0;i<18;i++){const a=i*28,b=r()*70;rect(p[4],a,0,16,30+b);rect(p[1],a+4,0,7,24+b);rect(p[3],a+4,b+20,5,3)}}
+ if(id==='cyber'||id==='silent'||id==='pokemon'||id==='castlevania'||id==='zelda'||id==='ghibli'){for(let i=0;i<9;i++){let a=i*57+Math.floor(r()*12),t=id==='cyber'?45+Math.floor(r()*100):25+Math.floor(r()*38),b=177-t;rect(p[0],a,b,40,t);rect(p[1],a+3,b+4,34,t-4);if(['castlevania','zelda'].includes(id)){rect(p[0],a-3,b-8,7,9);rect(p[0],a+36,b-8,7,9);rect(p[0],a+14,b-19,12,20)}else if(id==='pokemon'||id==='ghibli'){for(let q=0;q<8;q++)rect(p[0],a+q*2,b-q*2,40-q*4,3)}for(let j=0;j<Math.floor(t/12);j++)for(let k=0;k<3;k++)if(r()>.25)rect(p[3],a+7+k*11,b+8+j*12,3,5)}}
+ rect(p[0],0,199,w,5);for(let i=0;i<36;i++)rect(p[1],Math.floor(r()*w),211+Math.floor(r()*52),5+Math.floor(r()*19),1);
+ const started=performance.now();const tick=()=>{if(!visible()||active!==id)return;const still=effect()==='still',t=still?0:(performance.now()-started)/1000;ctx.drawImage(bg,0,0);
+  for(let i=0;i<9;i++){const a=Math.floor((i*59+t*(1+i%3))%w),b=221+i%3*12;ctx.fillStyle=p[3];ctx.fillRect(a,b,2,2);ctx.fillStyle=p[2];ctx.fillRect(a-2,b+2,6,3);ctx.fillRect(a+Math.floor(t*2+i)%2,b+5,2,3)}
+  if(id==='cyber'||id==='ghibli'||id==='metroid'){for(let i=0;i<3;i++){const a=Math.floor((i*165+t*7)%w);ctx.fillStyle=p[3];ctx.fillRect(a,98+i*9,9,2);ctx.fillStyle=p[2];ctx.fillRect(a+2,96+i*9,4,2)}}
+  if(!still)renderTimer=setTimeout(tick,effect()==='low'?500:250);
+ };tick();
+ const title=mk('span',scenes.find(s=>s[0]===id)[1]);title.className='sceneLabel';stage.append(title);
+}
+const works=[27992,28560,24645,16568,16571];
+const paintingNames=['A Sunday on La Grande Jatte','The Bedroom','The Great Wave','Water Lilies','Arrival of the Normandy Train'];
+function frame(){
+ const wall=mk('div'),f=mk('div'),pic=mk('img'),credit=mk('div');wall.className='artWall';f.className='artFrame';credit.className='artCredit';credit.hidden=!conf.caption;pic.alt='Framed artwork';
+ f.style.setProperty('--frame',({walnut:'#4d3828',black:'#131313',white:'#f2eee6',gold:'#94754a',none:'transparent'})[conf.frame]);if(conf.frame==='none')f.style.border='0';
+ f.style.setProperty('--mat',({ivory:'#d5cbb5',charcoal:'#292929',white:'#e4e2dc',none:'#171717'})[conf.mat]);f.style.setProperty('--matpad',conf.mat==='none'?'0':'clamp(10px,3vw,80px)');f.style.setProperty('--artlight',conf.brightness/100);
+ f.append(pic);wall.append(f,credit);stage.append(wall);return {pic,credit};
+}
+function fallbackArt(i){
+ const shades=[['#172b38','#819590','#d7bc7b'],['#253a3e','#8c9484','#ccb4a0'],['#251d37','#84718c','#e5b38c']][i%3];
+ return 'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${shades[1]}"/><stop offset="1" stop-color="${shades[2]}"/></linearGradient></defs><rect width="1600" height="1000" fill="url(#s)"/><circle cx="1100" cy="250" r="110" fill="${shades[2]}"/><path d="M0 650 270 230 480 570 800 300 1120 660 1400 350 1600 600V1000H0Z" fill="${shades[0]}"/><path d="M0 730Q500 550 960 770T1600 730V1000H0Z" fill="${shades[1]}"/><g stroke="${shades[2]}" opacity=".5">${Array.from({length:18},(_,j)=>`<path d="M${200+j*53} ${800+j*7}h${120+j*9}"/>`).join('')}</g></svg>`);
+}
+async function gallery(id){
+ const {pic,credit}=frame(),ticket=epoch;
+ const showLocal=()=>{pic.src=fallbackArt(index);credit.textContent='Elysium · Original landscape study (offline)';};
+ showLocal();
+ if(id==='personal'){
+  const src=read(imageKey);
+  if(src&&/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(src)){
+   if(effect()==='still'&&/^data:image\/(gif|webp|png)/.test(src)){const im=new Image();im.onload=()=>{if(ticket!==epoch)return;const c=mk('canvas');c.width=Math.min(im.naturalWidth,1920);c.height=Math.round(c.width*im.naturalHeight/im.naturalWidth);c.getContext('2d').drawImage(im,0,0,c.width,c.height);pic.src=c.toDataURL('image/png');};im.src=src}else pic.src=src;
+   credit.textContent='Personal collection';pic.onerror=showLocal;
+  }else credit.textContent='Import an image or GIF from Idle Studio settings';
+  return;
+ }
+ aborter=new AbortController();const timeout=setTimeout(()=>aborter?.abort(),8000);
+ try{
+  const response=await fetch('https://api.artic.edu/api/v1/artworks/'+works[index%works.length]+'?fields=title,artist_display,image_id,is_public_domain',{signal:aborter.signal,referrerPolicy:'no-referrer'});
+  if(!response.ok)throw Error('Museum unavailable');
+  const {data}=await response.json();if(!data?.is_public_domain||!/^[-a-f0-9]{36}$/i.test(data.image_id))throw Error('Image unavailable');
+  if(ticket!==epoch||!visible())return;
+  const im=new Image();im.referrerPolicy='no-referrer';im.onload=()=>{if(ticket!==epoch||!visible())return;pic.src=im.src;credit.textContent=data.title+' · '+data.artist_display+' · Art Institute of Chicago';};im.src='https://www.artic.edu/iiif/2/'+data.image_id+'/full/1686,/0/default.jpg';
+ }catch{/* offline landscape remains visible */}finally{clearTimeout(timeout)}
+ if(ticket===epoch&&conf.interval)rotateTimer=setTimeout(()=>{if(visible()&&active===id){index++;start(id)}},conf.interval*60000);
+}
+function science(id){
+ const consoleBox=mk('div'),plot=mk('div'),readout=mk('div');consoleBox.className='scienceConsole';readout.className='scienceReadout';consoleBox.append(plot,readout);stage.append(consoleBox);
+ const tick=()=>{if(!visible()||active!==id)return;
+ const now=new Date(),days=now.getTime()/86400000+2440587.5,age=((days-2451550.26)%29.530588853+29.530588853)%29.530588853,illum=(1-Math.cos(age/29.530588853*2*Math.PI))*50;
+ const polar=(a,r)=>[250+Math.cos(a)*r,250+Math.sin(a)*r],point=(a,r)=>polar(a,r).map(n=>n.toFixed(1)).join(' ');
+ const title=scenes.find(s=>s[0]===id)[1],rows=[];
+ let diagram='';
+ if(id==='lunar'){const angle=age/29.530588853*2*Math.PI;diagram=`<circle cx="250" cy="250" r="91" fill="#142a37" stroke="#71a2ba"/><path d="M250 159 A91 91 0 0 ${age<14.765?1:0} 250 341 A${Math.max(.1,Math.abs(Math.cos(angle))*91)} 91 0 0 ${Math.cos(angle)>0?(age<14.765?0:1):(age<14.765?1:0)} 250 159" fill="#c3dfec"/>`;rows.push(['Lunar age',age.toFixed(2)+' days'],['Illumination estimate',illum.toFixed(1)+'%'],['Synodic period','29.53 days'])}
+ else if(id==='solar'){const start=Date.UTC(now.getUTCFullYear(),0,1),day=(now-start)/86400000,year=(Date.UTC(now.getUTCFullYear()+1,0,1)-start)/86400000;diagram='<circle cx="250" cy="250" r="46" fill="#f3c97d"/><circle cx="250" cy="250" r="152" fill="none" stroke="#5b91ad"/>';const [a,b]=polar(day/year*Math.PI*2-Math.PI/2,152);diagram+=`<circle cx="${a}" cy="${b}" r="13" fill="#66c8e8"/>`;rows.push(['UTC day of year',Math.floor(day)+1+' / '+year],['Earth orbital period','365.25 days approx.'],['Mean Earth–Sun distance','149.6 million km']);}
+ else if(id==='chronos'){for(let i=0;i<24;i++){diagram+=`<path d="M${point(i*Math.PI/12,176)} L${point(i*Math.PI/12,190)}" stroke="#a1d6e6"/>`};const hr=now.getUTCHours()+now.getUTCMinutes()/60;diagram+=`<path d="M250 250 L${point(hr*Math.PI/12-Math.PI/2,158)}" stroke="#f4c87d" stroke-width="3"/>`;for(const z of ['America/Chicago','Europe/London','Asia/Tokyo','Australia/Sydney'])rows.push([z.replace('_',' '),now.toLocaleTimeString('en-US',{timeZone:z,hour:'2-digit',minute:'2-digit',hour12:false})]);}
+ else if(id==='deep'){for(let i=0;i<64;i++){const a=(i*2.399963),r=30+((i*73)%178);const [cx,cy]=polar(a,r);diagram+=`<circle cx="${cx}" cy="${cy}" r="${i%9===0?2.3:1}" fill="#a1d6e6"/>`};rows.push(['Light-year','9.461 trillion km'],['Nearest star system','Alpha Centauri · ~4.37 ly'],['Sidereal day','23 h 56 m 4 s']);}
+ else {const a=(now.getUTCHours()+now.getUTCMinutes()/60)*Math.PI/12;diagram='<ellipse cx="250" cy="250" rx="176" ry="97" transform="rotate(-26 250 250)" fill="none" stroke="#6da3be"/><circle cx="250" cy="250" r="85" fill="#163f59" stroke="#83c7dc"/><path d="M169 250h162M250 165v170M185 203h130M185 297h130" stroke="#84c1d477" fill="none"/>';diagram+=`<path d="M250 250 L${point(a-Math.PI/2,176)}" stroke="#f4c87d"/>`;rows.push(['UTC',now.toISOString().slice(11,16)],['Julian date',days.toFixed(4)],['Earth rotation (mean)',(((days-2451545)*24.06570982441908%24+24)%24).toFixed(3)+' h']);}
+ plot.innerHTML=`<svg viewBox="0 0 500 500" xmlns="http://www.w3.org/2000/svg" aria-label="Illustrative space instrument"><g stroke="#59b0cf40" fill="none"><circle cx="250" cy="250" r="220"/><circle cx="250" cy="250" r="194"/><circle cx="250" cy="250" r="124"/><path d="M30 250h440M250 30v440"/></g>${diagram}<text x="250" y="473" text-anchor="middle" fill="#91cfde" font-size="12" letter-spacing="3">SCHEMATIC / NOT LIVE TRACKING</text></svg>`;
+ readout.replaceChildren(mk('h2',title.toUpperCase()));for(const [name,value] of rows){const p=mk('p',name);p.append(mk('b',value));readout.append(p)}readout.append(mk('small','Calculated or reference values · UTC '+now.toISOString().slice(0,10)+' · Illustrative display, not live sensor data.'));
+ renderTimer=setTimeout(tick,60030-Date.now()%60000);
+ };tick();
+}
+function start(id){
+ stop();if(!visible()||id==='haunt')return;active=id;stage=mk('div');stage.id='elyIdleStudio';overlay().append(stage);
+ const back=mk('button','Return');back.className='idleReturn';back.type='button';back.onclick=()=>{if(personal())window.wake?.();else document.querySelector('#wake')?.click()};stage.append(back);
+ if(id==='gallery'||id==='personal')gallery(id);else if(palette[id])drawScene(id);else science(id);
+}
+function panel(){
+ const d=mk('details');d.dataset.idleStudioPanel='';d.append(mk('summary','Idle Studio · Screensavers & art'));
+ const s=mk('select');s.setAttribute('aria-label','Idle scene');
+ for(const g of ['Classic','Art','Franchise','Science']){const group=mk('optgroup');group.label=g;for(const [id,title,cat] of scenes)if(cat===g)group.append(new Option(title,id));s.append(group)}
+ if(personal())s.add(new Option('Keep legacy idle selection','legacy'));
+ s.value=personal()&& !read(key)?'legacy':conf.mode;
+ const label=(title,input)=>{let l=mk('label',title);l.append(input);return l};
+ s.onchange=()=>{if(s.value==='legacy'){try{localStorage.removeItem(key)}catch{};if(personal()){prefs.mode=5;save()}}else{choose('mode',s.value);if(personal()){prefs.mode=s.value==='haunt'?9:5;save()}}};
+ d.append(label('Idle scene',s),mk('p','Franchise scenes are original pixel-art homages. Art mode loads public-domain museum artwork only while selected. Import your own image or animated GIF for a personal idle screen.'));
+ for(const [k,title,choices] of [['frame','Frame finish',[['walnut','Walnut'],['black','Black'],['white','White'],['gold','Antique gold'],['none','No frame']]],['mat','Mat color',[['ivory','Ivory'],['charcoal','Charcoal'],['white','White'],['none','No mat']]],['interval','Art rotation',[['0','Hold'],['1','1 minute'],['5','5 minutes'],['10','10 minutes'],['30','30 minutes'],['60','1 hour']]]]){
+  const a=mk('select');a.setAttribute('aria-label',title);for(const [v,n] of choices)a.add(new Option(n,v));a.value=String(conf[k]);a.onchange=()=>choose(k,k==='interval'?Number(a.value):a.value);d.append(label(title,a));
+ }
+ const art=mk('select');art.setAttribute('aria-label','Starting artwork');paintingNames.forEach((name,i)=>art.add(new Option(name,String(i))));art.value=String(index%works.length);art.onchange=()=>{index=Number(art.value);choose('painting',index)};d.append(label('Starting artwork',art));
+ const light=mk('input');light.type='range';light.min=35;light.max=100;light.value=conf.brightness;light.setAttribute('aria-label','Artwork brightness');light.onchange=()=>choose('brightness',Number(light.value));d.append(label('Artwork brightness',light));
+ const credit=mk('input');credit.type='checkbox';credit.checked=conf.caption;credit.onchange=()=>choose('caption',credit.checked);d.append(label('Show artwork credit',credit));
+ const upload=mk('input');upload.type='file';upload.accept='image/png,image/jpeg,image/webp,image/gif';upload.setAttribute('aria-label','Import idle image or GIF');const info=mk('p');info.setAttribute('role','status');
+ upload.onchange=()=>{const f=upload.files[0];if(!f)return;if(!/^(image\/(png|jpeg|webp|gif))$/.test(f.type)||f.size>2*1024*1024){info.textContent='Choose a PNG, JPEG, WebP or GIF under 2 MiB.';return}const reader=new FileReader();reader.onload=()=>{const im=new Image();im.onload=()=>{if(im.naturalWidth>3840||im.naturalHeight>2160){info.textContent='Image must fit within 3840 × 2160.';return}if(write(imageKey,reader.result)){choose('mode','personal');s.value='personal';if(personal()){prefs.mode=5;save()}info.textContent='Saved on this device.'}else info.textContent='Storage full; previous image kept.'};im.onerror=()=>info.textContent='Invalid image.';im.src=reader.result};reader.readAsDataURL(f)};
+ const remove=mk('button','Remove imported artwork');remove.type='button';remove.onclick=()=>{try{localStorage.removeItem(imageKey)}catch{};info.textContent='Imported artwork removed.'};
+ const preview=mk('button','Preview selected idle scene');preview.type='button';preview.onclick=()=>{d.closest('dialog')?.close();if(personal())show();else document.querySelector('#idle')?.click()};
+ d.append(label('Local artwork',upload),remove,preview,info,mk('p','Brightness is a software dimmer, not a TV light sensor. Use your TV’s own ambient and panel-protection settings.'));
+ return d;
+}
+function install(){
+ const ov=overlay();if(!ov)return;
+ let host=personal()?document.querySelector('#adminSettings'):document.querySelector('#settings');
+ if(!host)return;
+ const attach=()=>{if(!host.querySelector('[data-idle-studio-panel]')){const anchor=host.querySelector('[data-elysurfaces]');if(anchor)anchor.before(panel());else host.append(panel())}};
+ attach();new MutationObserver(()=>{if(host.open)attach()}).observe(host,{childList:true,subtree:true});
+ if(personal()&&typeof show==='function'){
+  const old=show;show=function(){const setting=read(key);const id=setting?conf.mode:'haunt';
+   if(setting&&id!=='haunt'){if(!ov.hidden&&active===id){changed=Date.now();return}const previous=prefs.mode;try{prefs.mode=5;old()}finally{prefs.mode=previous}current=-1;start(id);return}
+   stop();return old();
+  };
+  // Explicitly choosing an existing legacy idle mode takes precedence.
+  const list=document.querySelector('#list'),picker=document.querySelector('#choices');
+  list?.addEventListener('click',e=>{const b=e.target.closest('button');if(picker?.dataset.gallery==='false'&&b&&!b.dataset.studioMode){try{localStorage.removeItem(key)}catch{};host.querySelector('[data-idle-studio-panel]')?.remove()}});
+  const appendChoices=()=>{if(!picker?.open||picker.dataset.gallery!=='false'||list.querySelector('[data-studio-mode]'))return;
+   for(const group of ['Art','Franchise','Science']){const heading=mk('h3',group+' · Idle Studio');heading.className='pickerGroup21';list.append(heading);
+    for(const [id,name,g] of scenes)if(g===group){const b=mk('button',name);b.type='button';b.dataset.studioMode=id;b.setAttribute('aria-pressed',String(!!read(key)&&conf.mode===id));if(read(key)&&conf.mode===id)b.classList.add('chosen');b.onclick=()=>{choose('mode',id);prefs.mode=5;save();for(const e of list.querySelectorAll('button')){e.classList.toggle('chosen',e===b);e.setAttribute('aria-pressed',String(e===b))}host.querySelector('[data-idle-studio-panel]')?.remove()};list.append(b)}
+   }
+  };new MutationObserver(appendChoices).observe(list,{childList:true});new MutationObserver(appendChoices).observe(picker,{attributes:true,attributeFilter:['open']});
+ }
+ if(!personal())ov.addEventListener('pointerdown',e=>{if(active&&!e.target.closest('button'))document.querySelector('#wake')?.click()});
+ new MutationObserver(()=>{if(ov.hidden)stop();else if(!personal()&&conf.mode!=='haunt'&&active!==conf.mode)start(conf.mode)}).observe(ov,{attributes:true,attributeFilter:['hidden']});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(!ov.hidden&&conf.mode!=='haunt'&&(!personal()||read(key)))start(conf.mode)});
+ reduced.addEventListener('change',()=>{if(active)start(active)});
+}
+window.ElysiumIdleStudio={mode:()=>conf.mode,stop};
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+})();

@@ -59,7 +59,7 @@ class TestChannelHTTP(unittest.TestCase):
             (root/"start_launcher.py").write_text("--retry-start")
             with patch.object(u,"__file__",str(root/"elysium_update.py")),patch.object(sys,"argv",["elysium_update.py","--channel","private"]),patch.object(u,"serve",return_value=True),patch.object(u.subprocess,"Popen") as launch:
                 u.main()
-                self.assertEqual(launch.call_args.args[0],[sys.executable,str(root/"start_launcher.py"),"--no-open","--retry-start"])
+                self.assertEqual(launch.call_args.args[0],[sys.executable,str(root.resolve()/"start_launcher.py"),"--no-open","--retry-start"])
             with patch.object(u,"__file__",str(root/"elysium_update.py")),patch.object(sys,"argv",["elysium_update.py"]),patch.object(u,"serve",return_value=False),patch.object(u.subprocess,"Popen") as launch:
                 u.main()
                 launch.assert_not_called()

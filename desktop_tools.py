@@ -618,7 +618,7 @@ def import_franchise_pack(install, filename):
 # cookies, passwords, extension storage, emulator files, or the rest of HOME.
 PERSONALIZATION_KEYS=frozenset(("hauntTV","elysiumThemeUsage21","elysium.public.profile.v1",
     "elysium.public.usage.v1","elysium.texture.v1","elysium.surface.v1","elysium.wallpaper.source.v1",
-    "elysium.wallpaper.image.v1","elysium.wallpaper.adaptive.v1","elysium.controller.mapping.v1","elysiumPlayScope27","elysium.underworld.activity.v1","elysium.layout.v1","elysium.couch.calibration.v1","elysium.workshop.palette.v1"))
+    "elysium.wallpaper.image.v1","elysium.wallpaper.adaptive.v1","elysium.controller.mapping.v1","elysiumPlayScope27","elysium.underworld.activity.v1","elysium.idle.studio.v1","elysium.idle.image.v1","elysium.layout.v1","elysium.couch.calibration.v1","elysium.workshop.palette.v1"))
 PERSONALIZATION_LIMIT=12*1024*1024
 BACKUP_MEDIA={".png",".jpg",".jpeg",".webp",".gif",".ico",".avif",".svg"}
 

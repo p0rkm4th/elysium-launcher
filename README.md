@@ -363,3 +363,18 @@ the launcher's palette, texture family and layout density, with no animated
 background or additional rendering loop.
 
 **Layout controls:** XMB uses Left/Right to change visible categories and Up/Down to browse apps, restoring focus per category. On a widescreen Dashboard, Left from the first app column enters the category rail, Up/Down selects categories, and Right returns to the apps. In Workstation Dock, Right at a row edge enters the side dock, Left returns to the selected app, and Up/Down traverses the dock. Tablet paging remains unchanged. Native updates restart the local helper after releasing its socket; if a previous build left localhost offline, reopen the Elysium launcher once.
+
+### Idle Studio (v40 test builds)
+
+Open **Settings → Idle Studio · Screensavers & art**, choose a scene, and select
+**Preview selected idle scene**. The selection is independent of your launcher theme.
+The original theme-adaptive Underworld scene remains the default; the animated
+franchise-inspired scenes use original pixel art, not game assets or downloaded GIFs.
+Import your own PNG, JPEG, WebP or GIF (up to 2 MiB, 3840 × 2160) locally.
+Framed art mode offers matte colors, frame materials, a software brightness control,
+optional credit, and rotation or hold. It requests public-domain paintings from
+the [Art Institute of Chicago API](https://api.artic.edu/docs/) while active and
+shows an original landscape if offline. Science displays are illustrative,
+calculated or reference data rather than live spacecraft or astronomical tracking.
+Animations stop when the launcher is hidden or woken; reduced-motion/still mode
+uses static frames. This does not control the physical TV's ambient light sensor.

@@ -612,7 +612,7 @@ const overlay=$('#idleOverlay'),canvas=$('#city');
 let ctx,idlePalette,idleTones;
 function drawCity(){
  clearTimeout(drawTimer);
- if(overlay.hidden||document.hidden)return;
+ if(overlay.hidden||document.hidden||(window.ElysiumIdleStudio&&window.ElysiumIdleStudio.mode()!=='haunt'))return;
  const requested=pref('effects'),budget=ElysiumGlance.motionBudget,sample=budget?.start('public-city',media.matches?'still':requested);
  const mode=sample?.tier||requested,cap=mode==='balanced'?640:(mode==='low'?480:576);
  const w=Math.min(cap,innerWidth),h=Math.max(1,Math.round(Math.min(550,w*innerHeight/innerWidth)*.76));
@@ -623,20 +623,20 @@ function drawCity(){
  const palette=idlePalette||(idlePalette=ElysiumGlance.colors()),layers=ElysiumGlance.getLayers(palette,drawCity);
  ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,w,h);
  for(const [i,c] of layers.entries()){
-  const width=Math.round(w*(innerWidth<650?9:6.3)),height=Math.floor(h*(i?1:.74));
-  const offset=Math.floor(age*width/(i?309:438))%width;
+  const width=Math.round(w*(innerWidth<650?18:12.6)),height=Math.floor(h*(i?1:.74));
+  const offset=Math.floor(age*width/(i?618:876))%width;
   for(let x=0,s=offset;x<w;s=0){const span=Math.min(width-s,w-x);ctx.drawImage(c,s*c.width/width,0,span*c.width/width,c.height,x,h-height-(i?0:h*.24),span,height);x+=span}
  }
  const tones=idleTones||(idleTones=ElysiumGlance.actors(palette));
- for(let i=0;i<7;i++){
-  const x=Math.floor(((w*(i+.3)/7+age*(i%2?1.8:-1.3))%w+w)%w),y=Math.floor(h*(.634+(i%3)*.018));
+ for(let i=0;i<14;i++){
+  const x=Math.floor(((w*(i+.3)/14+age*(i%2?1.8:-1.3))%w+w)%w),y=Math.floor(h*(.634+(i%3)*.018));
   const stride=Math.floor(age*2+i)%2;
   ctx.fillStyle=tones.shadow;ctx.fillRect(x-1,y+4,6,1);
-  ctx.fillStyle=tones.souls[i];ctx.fillRect(x,y-2,2,2);ctx.fillRect(x-1,y,4,3);ctx.fillRect(x+stride,y+3,2,1);
+  ctx.fillStyle=tones.souls[i%tones.souls.length];ctx.fillRect(x,y-2,2,2);ctx.fillRect(x-1,y,4,3);ctx.fillRect(x+stride,y+3,2,1);
  }
 
- for(let i=0;i<4;i++){
-  const x=Math.floor((w*(i+.4)/4+age*(3+i*.3))%w),y=Math.floor(h*(.79+i*.052));
+ for(let i=0;i<6;i++){
+  const x=Math.floor((w*(i+.4)/6+age*(3+i*.3))%w),y=Math.floor(h*(.76+i*.038));
   ctx.fillStyle=tones.hull;ctx.fillRect(x,y,14,3);ctx.fillStyle=tones.rim;ctx.fillRect(x,y,14,1);
   ctx.fillStyle=tones.shadow;ctx.fillRect(x+4,y-6,3,6);ctx.fillStyle=tones.lantern;ctx.fillRect(x+8,y-2,2,2);
  }
@@ -647,7 +647,7 @@ function setClock(){
  $('#topClock').textContent=text;$('#idleClock').textContent='⌛ '+text;
 }
 function runClock(){clearTimeout(clockTimer);if(document.hidden)return;setClock();clockTimer=setTimeout(runClock,60030-Date.now()%60000)}
-function startIdle(){if(document.hidden||document.querySelector('dialog[open]'))return;clearTimeout(idleTime);idleTime=0;overlay.hidden=false;main.inert=true;idleStarted=performance.now();idlePalette=idleTones=null;setClock();drawCity()}
+function startIdle(){document.body.dataset.effects=pref('effects');if(document.hidden||document.querySelector('dialog[open]'))return;clearTimeout(idleTime);idleTime=0;overlay.hidden=false;main.inert=true;idleStarted=performance.now();idlePalette=idleTones=null;setClock();drawCity()}
 function wake(){if(overlay.hidden)return;overlay.hidden=true;main.inert=false;clearTimeout(drawTimer);ElysiumGlance.motionBudget?.reset('public-city');canvas.width=canvas.height=1;$('#idle').focus({preventScroll:true});scheduleIdle()}
 function idleCheck(){
  idleTime=0;
