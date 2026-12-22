@@ -2613,7 +2613,7 @@ if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEven
 /* Opt-in activity scenes. Local launcher preferences and separately configured native lighting. */
 (function(){
  'use strict';
- const KEY='elysium.activity.scenes.v1';
+ const KEY='elysium.activity.scenes.v1',RELOAD_KEY=KEY+'.reload';
  const defs=[
   {id:'movie',name:'Movie Night',category:'watch',tab:'watch',grid:'tiles',icon:'◉',desc:'Watch apps and your preferred cinema appearance.'},
   {id:'game',name:'Game Night',category:'play',tab:'play',grid:'games',icon:'◈',desc:'Play apps and your preferred gaming appearance.'},
@@ -2632,7 +2632,24 @@ if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEven
     app:typeof raw.app==='string'&&raw.app.length<=120&&!/[\u0000-\u001f\u007f]/.test(raw.app)?raw.app:''};
  }
  function load(){
-  let raw={};try{raw=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch{}
+  let raw={};
+  try{
+   let stored=localStorage.getItem(KEY);
+   // File-origin Chromium can briefly lose a just-written localStorage
+   // record across an immediate reload. Recover the same tab's recent save
+   // only when the persistent record is absent, never replace newer data.
+   if(stored===null&&performance.getEntriesByType('navigation')[0]?.type==='reload'){
+    const recent=JSON.parse(sessionStorage.getItem(RELOAD_KEY)||'null');
+    if(recent?.url===location.href&&typeof recent.value==='string'&&recent.value.length<4096&&Date.now()-recent.at>=0&&Date.now()-recent.at<30000){
+     const v=JSON.parse(recent.value);
+     if(v&&typeof v==='object'&&!Array.isArray(v)){
+      stored=JSON.stringify(Object.fromEntries(defs.map(s=>[s.id,cleanValue(v[s.id])])));
+      localStorage.setItem(KEY,stored);
+     }
+    }
+   }
+   raw=JSON.parse(stored||'{}')||{};
+  }catch{}
   return Object.fromEntries(defs.map(s=>[s.id,cleanValue(raw[s.id])]));
  }
  function init(){
@@ -2709,7 +2726,7 @@ if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEven
   }
   function saveState(){
    const value=cleanValue(draft);const file={...state,[selected]:value};
-   try{localStorage.setItem(KEY,JSON.stringify(file));state=file;status.textContent='Saved '+actualScene().name+'. No app or lighting was opened.';paintCards();mount();return true}
+   try{const saved=JSON.stringify(file);localStorage.setItem(KEY,saved);try{sessionStorage.setItem(RELOAD_KEY,JSON.stringify({url:location.href,at:Date.now(),value:saved}))}catch{}state=file;status.textContent='Saved '+actualScene().name+'. No app or lighting was opened.';paintCards();mount();return true}
    catch{status.textContent='Could not save. Browser storage is unavailable.';return false}
   }
   function applyTheme(id){

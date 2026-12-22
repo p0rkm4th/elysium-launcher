@@ -45,11 +45,20 @@ const {chromium}=require('playwright'),{pathToFileURL}=require('url'),path=requi
   assert.equal(await p.locator('#play').getAttribute('aria-pressed'),'true');
   assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('elysium.activity.scenes.v1')).game.enabled),true,'saved Game Night is enabled before reload');
   await p.reload();
+  assert.equal(p.url(),url,'reload stays on the same local launcher URL');
+  await p.waitForFunction(()=>document.getElementById('elyActivityScenes'));
   assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('elysium.activity.scenes.v1')).game.enabled),true,'saved Game Night survives reload');
   await open();
   await scene.locator('[data-scene-choice=game]').click();
   await p.waitForFunction(()=>document.querySelector('#elyActivityScenes [data-scene-choice=game]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('#elyActivityScenes [data-scene-run=game]')?.disabled===false);
   assert.equal(await scene.locator('[data-scene-run=game]').isDisabled(),false);
+  // Exercise the narrow same-tab reload recovery path without changing the
+  // normal reload assertions above. A current persistent record always wins.
+  await scene.getByRole('button',{name:'Save scene'}).click();
+  await p.evaluate(()=>localStorage.removeItem('elysium.activity.scenes.v1'));
+  await p.reload();await p.waitForFunction(()=>document.getElementById('elyActivityScenes'));
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('elysium.activity.scenes.v1')).game.enabled),true,'same-tab quick reload recovered the recent save');
+  await open();
   await scene.locator('[data-scene-choice=work]').click();await scene.getByRole('checkbox',{name:'Enable Work Mode'}).check();await scene.getByRole('button',{name:'Save scene'}).click();await scene.locator('[data-scene-run=work]').click();
   if(edition==='public'){assert.ok(await scene.isVisible());assert.match(await scene.getByRole('status').innerText(),/unavailable/)}
   else{assert.equal(await p.locator('#admin').getAttribute('aria-pressed'),'true')}
