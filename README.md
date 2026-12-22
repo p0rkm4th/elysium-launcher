@@ -2,18 +2,18 @@
 A local, couch-friendly Windows and Linux launcher for Watch, Play and an optional Work tab.
 No server, account, telemetry, or package install is needed to open the launcher.
 
-## Elysium v42
+## Elysium v43
 
 The official stable release includes the entire v40 testing series: controller-friendly
 layouts, theme and texture workshop, Idle Studio, configurable streaming, watch/play
 history, local gaming, couch and phone controls, launcher recovery and performance
-improvements. v42 expands the framed art collection from 5 to 40 works. [Release notes and downloads](https://github.com/p0rkm4th/elysium-launcher/releases/tag/v42).
+improvements. v42 expanded the framed art collection from 5 to 40 works. v43 centers the Tablet app grids and uses equal horizontal and vertical icon spacing. [Release notes and downloads](https://github.com/p0rkm4th/elysium-launcher/releases/tag/v43).
 
-Existing stable v40 and v41 installations use **Settings → Check for updates**.
+Existing stable v40–v42 installations use **Settings → Check for updates**.
 Existing v40 testing users first install test build 20 (the stable-transition
-updater), then check again and install v42. Both preserve the existing install
+updater), then check again and install v43. Both preserve the existing install
 path, browser profile, private Work configuration and customized assets.
-Alternatively use the v42 source setup to update in place. Reload the existing
+Alternatively use the v43 source setup to update in place. Reload the existing
 Helper if prompted; do not remove it. Both editions are supported.
 
 ## Quick install

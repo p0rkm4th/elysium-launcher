@@ -30,6 +30,16 @@ function check(s,total){
    assert.ok(t[0]>=s.grid[0]-1&&t[4]<=s.grid[4]+1);
   }
  }
+ // The intended icon rectangle itself is centered (not the caption rows).
+ if(s.overflow[1]<=1){
+  near((groups[0][0][1]+groups.at(-1)[0][5])/2,(s.grid[1]+s.grid[5])/2,'vertical icon center');
+ }
+ const pitch=groups.find(r=>r.length>1);
+ if(pitch){
+  const xPitch=pitch[1][0]-pitch[0][0];
+  for(const r of groups)for(let i=1;i<r.length;i++)near(r[i][0]-r[i-1][0],xPitch,'horizontal pitch');
+  for(let i=1;i<groups.length;i++)near(groups[i][0][1]-groups[i-1][0][1],xPitch,'equal vertical and horizontal pitch');
+ }
  return groups;
 }
 async function navigate(p,tab){

@@ -14,15 +14,30 @@ function layout(count,width,height,scale,tablet=false){
  const floor=Math.round(clamp(scale*.082,44,180));
  const rawWidth=Math.max(1,width-pad*2),rawHeight=height-pad*2;
  const cellFor=icon=>Math.ceil(Math.max(font*4.5,icon*1.22));
+ // Tablet tiles share one center-to-center pitch on both axes, including
+ // the caption/badge reservation below each icon.
+ const pitchFor=icon=>Math.max(cellFor(icon),icon+text)+gap;
  const candidates=[];
  for(let cols=1;cols<=Math.min(count,Math.max(1,Math.floor((rawWidth+gap)/48)));cols++){
   const rows=Math.ceil(count/cols);
   if(cols!==Math.ceil(count/rows))continue;
   // A long single strip is not a balanced grid. Still allow it on very short windows.
-  const cell=Math.floor((rawWidth-gap*(cols-1))/cols);
-  const icon=Math.floor(Math.min(maxIcon,cell/1.22,
-    (rawHeight-gapY*(rows-1))/rows-text));
-  if(icon>=1&&cell>=cellFor(icon))candidates.push({cols,rows,cell,icon});
+  if(tablet){
+   // Reserve equal space above the visible icons and below for captions.
+   // Binary search for the largest icon that fits the available rectangle.
+   let lo=1,hi=maxIcon,icon=0;
+   while(lo<=hi){
+    const mid=Math.floor((lo+hi)/2),pitch=pitchFor(mid);
+    if(cellFor(mid)+(cols-1)*pitch<=rawWidth && mid+(rows-1)*pitch+2*text<=rawHeight){icon=mid;lo=mid+1}
+    else hi=mid-1;
+   }
+   if(icon)candidates.push({cols,rows,cell:cellFor(icon),icon});
+  }else{
+   const cell=Math.floor((rawWidth-gap*(cols-1))/cols);
+   const icon=Math.floor(Math.min(maxIcon,cell/1.22,
+     (rawHeight-gapY*(rows-1))/rows-text));
+   if(icon>=1&&cell>=cellFor(icon))candidates.push({cols,rows,cell,icon});
+  }
  }
  const full=c=>count%c.rows===0;
  const strip=c=>count>=7&&(c.rows===1||c.cols===1);
@@ -49,12 +64,18 @@ function layout(count,width,height,scale,tablet=false){
  }else{
   // Keep icons legible when an unusually short viewport or imported catalog needs scrolling.
   const cell=cellFor(floor);
-  const cols=clamp(Math.floor((rawWidth-16+gap)/(cell+gap)),1,count);
+  const pitch=tablet?pitchFor(floor):cell+gap;
+  const cols=clamp(tablet?Math.floor((rawWidth-16-cell)/pitch)+1:Math.floor((rawWidth-16+gap)/(cell+gap)),1,count);
   chosen={cols,rows:Math.ceil(count/cols),icon:Math.min(floor,rawWidth),cell};
  }
  const {cols,rows,icon}=chosen;
  const cell=Math.min(chosen.cell,cellFor(icon),rawWidth);
- return {cols,rows,icon,cell,pad,gap,gapY,font,captionGap,labelHeight,badge,row:icon+text};
+ const row=icon+text;
+ // Preserve mobile scrolling if the viewport cannot fit even the minimum.
+ // Otherwise center the visible icon rectangle, not the invisible caption slots.
+ const pitch=tablet?pitchFor(icon):cell+gap;
+ const centerPad=tablet?Math.min(text,Math.max(0,rawHeight-row-(rows-1)*pitch)):0;
+ return {cols,rows,icon,cell,pad,padTop:pad+centerPad,gap:pitch-cell,gapY:tablet?pitch-row:gapY,font,captionGap,labelHeight,badge,row};
 }
 const controllers=new Map();
 function tablet(){return !document.body.dataset.elysiumLayout||document.body.dataset.elysiumLayout==='tablet'}
@@ -64,6 +85,10 @@ window.ElysiumTabletPages={move(direction){return activePager()?.edge(direction)
 const style=document.createElement('style');
 style.textContent=`
  [data-ely-page-hidden]{display:none!important}
+ body:is(:not([data-elysium-layout]),[data-elysium-layout="tablet"]) main :is(#tiles,#games).alignedTiles28,
+ body:is(:not([data-elysium-layout]),[data-elysium-layout="tablet"]) #adminTiles.alignedTiles28{
+  padding-top:var(--padTop28,var(--p26));
+ }
  .elyPagerNext{display:flex;flex:none!important;align-items:center;justify-content:center;gap:clamp(6px,1.2vmin,14px);align-self:center;max-width:100%;margin:0 auto;padding:3px 6px;border:1px solid var(--aeroEdge,#9edbef55);border-radius:12px;background:linear-gradient(150deg,#ffffff15,transparent 70%);font-size:clamp(12px,1.45vmin,20px);color:var(--aeroInk,#f1f8ff)}
  .elyPagerNext[hidden]{display:none!important}
  .elyPagerNext[data-ely-pager-placeholder]{visibility:hidden!important;pointer-events:none}
@@ -157,7 +182,7 @@ function fit(grid,kind){
   lastKey=key;lastTiles=tiles;
   const f=layout(tiles.length,w,h,scale,tablet());
   const pixels={'--i26':f.icon,'--r26':f.row,'--c26':f.cell,'--p26':f.pad,
-   '--half28':(f.cell+f.gap)/2,'--rowGap28':f.gapY,'--font28':f.font,
+   '--padTop28':f.padTop,'--half28':(f.cell+f.gap)/2,'--rowGap28':f.gapY,'--font28':f.font,
    '--captionGap28':f.captionGap,'--label28':f.labelHeight,'--badge28':f.badge};
   for(const [k,v] of Object.entries(pixels)){const s=v+'px';if(grid.style.getPropertyValue(k)!==s)grid.style.setProperty(k,s)}
   if(grid.style.getPropertyValue('--tracks28')!==String(f.cols*2-1))grid.style.setProperty('--tracks28',f.cols*2-1);
