@@ -1,8 +1,8 @@
 # Elysium Updates (Windows and Linux)
 
-## Stable v41 and upgrading existing installs
+## Stable v42 and upgrading existing installs
 
-Stable v40 clients can install v41 directly with **Check for updates**.
+Stable v40 and v41 clients can install v42 directly with **Check for updates**.
 If enrolled in v40 testing, update to test build 20 first and then check
 again for the official release. Installation of a full newer stable update
 clears the testing marker; rollback restores the original marker and files.

@@ -2,18 +2,18 @@
 A local, couch-friendly Windows and Linux launcher for Watch, Play and an optional Work tab.
 No server, account, telemetry, or package install is needed to open the launcher.
 
-## Elysium v41
+## Elysium v42
 
 The official stable release includes the entire v40 testing series: controller-friendly
 layouts, theme and texture workshop, Idle Studio, configurable streaming, watch/play
 history, local gaming, couch and phone controls, launcher recovery and performance
-improvements. [Release notes and downloads](https://github.com/p0rkm4th/elysium-launcher/releases/tag/v41).
+improvements. v42 expands the framed art collection from 5 to 40 works. [Release notes and downloads](https://github.com/p0rkm4th/elysium-launcher/releases/tag/v42).
 
-Existing stable v40 installations use **Settings → Check for updates**.
+Existing stable v40 and v41 installations use **Settings → Check for updates**.
 Existing v40 testing users first install test build 20 (the stable-transition
-updater), then check again and install v41. Both preserve the existing install
+updater), then check again and install v42. Both preserve the existing install
 path, browser profile, private Work configuration and customized assets.
-Alternatively use the v41 source setup to update in place. Reload the existing
+Alternatively use the v42 source setup to update in place. Reload the existing
 Helper if prompted; do not remove it. Both editions are supported.
 
 ## Quick install
@@ -407,7 +407,7 @@ background or additional rendering loop.
 
 **Layout controls:** XMB uses Left/Right to change visible categories and Up/Down to browse apps, restoring focus per category. On a widescreen Dashboard, Left from the first app column enters the category rail, Up/Down selects categories, and Right returns to the apps. In Workstation Dock, Right at a row edge enters the side dock, Left returns to the selected app, and Up/Down traverses the dock. Tablet paging remains unchanged. Native updates restart the local helper after releasing its socket; if a previous build left localhost offline, reopen the Elysium launcher once.
 
-### Idle Studio (v41)
+### Idle Studio (v42)
 
 Open **Settings → Idle Studio · Screensavers & art**, choose a scene, and select
 **Preview selected idle scene**. The selection is independent of your launcher theme.
@@ -415,7 +415,9 @@ The original theme-adaptive Underworld scene remains the default; the animated
 franchise-inspired scenes use original pixel art, not game assets or downloaded GIFs.
 Import your own PNG, JPEG, WebP or GIF (up to 2 MiB, 3840 × 2160) locally.
 Framed art mode offers matte colors, frame materials, a software brightness control,
-optional credit, and rotation or hold. It requests public-domain paintings from
+optional credit, and rotation (default 10 minutes) or hold. The 40-work collection
+includes Gothic ruins, mythological paintings, maritime storms, nocturnes, and
+Romantic landscapes. It requests public-domain works from
 the [Art Institute of Chicago API](https://api.artic.edu/docs/) while active and
 shows an original landscape if offline. Science displays are illustrative,
 calculated or reference data rather than live spacecraft or astronomical tracking.

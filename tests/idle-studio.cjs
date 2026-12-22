@@ -24,7 +24,14 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  assert.match(await p.locator('#elyIdleStudio .sceneLabel').innerText(),/not installed/);
  await p.keyboard.press('Escape');
  await select('lunar');await p.locator('.scienceReadout p').filter({hasText:'Illumination estimate'}).waitFor();await p.keyboard.press('Escape');
- await select('gallery',true);await p.locator('.artFrame img').waitFor();assert.ok(await p.locator('.artFrame img').evaluate(img=>img.src.startsWith('data:image/svg+xml,')));
+ await p.locator('#setup').click();const artPanel=p.locator('[data-idle-studio-panel]');if(!await artPanel.evaluate(e=>e.open))await artPanel.locator('summary').click();
+ const starting=artPanel.getByLabel('Starting artwork');
+ assert.equal(await starting.locator('option').count(),40);
+ assert.match(await starting.locator('option').last().innerText(),/Water Lily Pond.*Claude Monet/);
+ await starting.selectOption('39');
+ await artPanel.getByLabel('Art rotation').selectOption('10');
+ await artPanel.getByLabel('Idle scene').selectOption('gallery');await artPanel.getByLabel('Show artwork credit').setChecked(true);
+ await artPanel.getByRole('button',{name:'Preview selected idle scene'}).click();await p.locator('#elyIdleStudio').waitFor();await p.locator('.artFrame img').waitFor();assert.ok(await p.locator('.artFrame img').evaluate(img=>img.src.startsWith('data:image/svg+xml,')));
  // Exercise intrinsic sizing of landscape and portrait artwork in the actual
  // gallery preview, including short windows, 4K, and the caption's own row.
  for(const [width,height] of [[1280,720],[3840,2160],[768,1024],[1440,500]]){
@@ -47,9 +54,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  await select('gallery',false);await p.locator('.artFrame img').waitFor();assert.ok(await p.locator('.artCredit').isHidden());assert.ok(await p.locator('.artFrame').evaluate(f=>f.getBoundingClientRect().bottom<=innerHeight));await p.keyboard.press('Escape');
  await p.reload();await p.locator('#idle').click();await p.locator('.artFrame img').waitFor();
  await p.keyboard.press('Escape');await p.unroute('https://api.artic.edu/**');
- await p.route('https://api.artic.edu/**',r=>r.fulfill({json:{data:{is_public_domain:true,image_id:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',title:'Fixture painting',artist_display:'Fixture artist'}},headers:{'access-control-allow-origin':'*'}}));
+ let requestedArtwork;await p.route('https://api.artic.edu/**',r=>{requestedArtwork=new URL(r.request().url()).pathname;return r.fulfill({json:{data:{is_public_domain:true,image_id:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',title:'Fixture painting',artist_display:'Fixture artist'}},headers:{'access-control-allow-origin':'*'}})});
  await p.route('https://www.artic.edu/**',r=>r.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Wz3sAAAAASUVORK5CYII=','base64')}));
- await p.locator('#idle').click();await p.waitForFunction(()=>document.querySelector('.artFrame img')?.src.startsWith('https://www.artic.edu/'));
+ await p.locator('#idle').click();await p.waitForFunction(()=>document.querySelector('.artFrame img')?.src.startsWith('https://www.artic.edu/'));assert.equal(requestedArtwork,'/api/v1/artworks/87088');
 
  await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))});await p.locator('#elyIdleStudio').waitFor({state:'detached'});
  assert.deepEqual(errors,[]);console.log('PASS Idle Studio category, live pixel movement, science, offline art, persistence and visibility stop');

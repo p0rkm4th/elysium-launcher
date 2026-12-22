@@ -2,7 +2,7 @@ name: Launcher regression (Windows and Linux)
 on:
   workflow_dispatch:
   push:
-    branches: [main, v40-testing, release-v41]
+    branches: [main, v40-testing, release-v42]
   pull_request:
 permissions:
   contents: read
@@ -38,7 +38,7 @@ jobs:
           npx playwright install chromium
       - name: Browser regression
         run: python tests/ci_browser.py
-  publish-v41:
+  publish-v42:
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-22.04
@@ -49,16 +49,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Package and publish official v41
+      - name: Package and publish official v42
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          [ "$(cat elysium-version.txt)" = 41 ] || exit 0
+          [ "$(cat elysium-version.txt)" = 42 ] || exit 0
           [ ! -e elysium-test-build.txt ]
-          if gh release view v41 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'Release v41 already exists; refusing to modify it.'
+          if gh release view v42 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release v42 already exists; refusing to modify it.'
             exit 0
           fi
           out=$(mktemp -d)
@@ -68,20 +68,20 @@ jobs:
           import elysium_update as u
           for channel in u.FILES:
               for native in (False, True):
-                  subprocess.run([sys.executable, 'tools/package-update.py', *(['--native'] if native else []),channel,'41',os.environ['out'],*sorted(u.FILES[channel] | (u.NATIVE_FILES if native else set()))], check=True)
+                  subprocess.run([sys.executable, 'tools/package-update.py', *(['--native'] if native else []),channel,'42',os.environ['out'],*sorted(u.FILES[channel] | (u.NATIVE_FILES if native else set()))], check=True)
           PY
-          gh release create v41 "$out"/*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title 'Elysium v41' --notes-file RELEASE-v41.md
-          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name=="v41") | .id')
+          gh release create v42 "$out"/*.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title 'Elysium v42' --notes-file RELEASE-v42.md
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name=="v42") | .id')
           gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$out/release.json"
           python - <<'PY'
           import os, json, hashlib
           from pathlib import Path
           p=Path(os.environ['out']);data=json.loads((p/'release.json').read_text())
-          assert data['draft'] and data['tag_name']=='v41'
+          assert data['draft'] and data['tag_name']=='v42'
           assets={a['name']:a for a in data['assets']}
           assert len(assets)==4
           for f in p.glob('*.zip'):
               raw=f.read_bytes();a=assets[f.name]
               assert a['state']=='uploaded' and a['size']==len(raw) and a['digest']=='sha256:'+hashlib.sha256(raw).hexdigest(),f.name
           PY
-          gh release edit v41 --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release edit v42 --repo "$GITHUB_REPOSITORY" --draft=false --latest

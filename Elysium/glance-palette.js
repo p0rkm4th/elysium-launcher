@@ -703,7 +703,7 @@ if(document.body)attachWallpaperSources37();
 
 // The shared app file travels with every update, including browser-only
 // updates. Rollback restores this file along with the rest of the app.
-const ELYSIUM_BUILD = 41;
+const ELYSIUM_BUILD = 42;
 function attachAbout(){
  const publicSettings=document.querySelector('#settings #settingsContent');
  const privateSettings=document.querySelector('#adminSettings');
@@ -2360,7 +2360,51 @@ const choose=(a,b)=>{conf[a]=b;write(key,JSON.stringify(conf));};
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const personal=()=>!!document.querySelector('#adminSettings');
 const overlay=()=>document.querySelector('#idleOverlay,#screen');
-let stage,renderTimer=0,rotateTimer=0,epoch=0,aborter,active='',index=Math.max(0,Math.min(4,Math.floor(conf.painting)||0));
+// Fixed, curated museum IDs; the first five retain their saved indices.
+const artCollection=[
+ [27992,"A Sunday on La Grande Jatte"],
+ [28560,"The Bedroom"],
+ [24645,"The Great Wave"],
+ [16568,"Water Lilies"],
+ [16571,"Arrival of the Normandy Train"],
+ [56905,"Nocturne: Blue and Gold—Southampton Water · James McNeill Whistler"],
+ [64754,"Moonrise · George Inness"],
+ [20579,"Hercules and the Lernaean Hydra · Gustave Moreau"],
+ [28146,"Alpine Scene · Gustave Doré"],
+ [60755,"Landscape with the Ruins of the Castle of Egmond · Jacob van Ruisdael"],
+ [109938,"Valley of Aosta: Snowstorm, Avalanche, and Thunderstorm · Joseph Mallord William Turner"],
+ [76571,"View of Cotopaxi · Frederic Edwin Church"],
+ [146701,"Mountain Brook · Albert Bierstadt"],
+ [20684,"Paris Street; Rainy Day · Gustave Caillebotte"],
+ [57048,"The Old Temple · Hubert Robert"],
+ [57049,"The Obelisk · Hubert Robert"],
+ [57051,"The Fountains · Hubert Robert"],
+ [93782,"The Death of Orpheus · Henri Leopold Lévy"],
+ [87054,"The Covenant · Follower of John Martin"],
+ [180711,"The Gulf of Salerno · Joseph Wright of Derby"],
+ [889,"Barks Fleeing Before the Storm · Jules Dupré"],
+ [21914,"The Storm · Georges Michel"],
+ [65353,"The Storm · George Inness"],
+ [110507,"In the Sea · Arnold Böcklin"],
+ [90048,"Distant View of Niagara Falls · Thomas Cole"],
+ [57163,"New England Scenery · Thomas Cole"],
+ [25865,"The Herring Net · Winslow Homer"],
+ [75957,"Mount Washington · Winslow Homer"],
+ [8971,"Coast of Maine · Winslow Homer"],
+ [64724,"The Home of the Heron · George Inness"],
+ [68792,"A Marine · George Inness"],
+ [64740,"Landscape, Sunset · George Inness"],
+ [69844,"The Lonely Farm, Nantucket · George Inness"],
+ [30701,"The Old Mill · George Inness"],
+ [81574,"Grey and Silver: Old Battersea Reach · James McNeill Whistler"],
+ [84088,"Violet and Silver—The Deep Sea · James McNeill Whistler"],
+ [16564,"Branch of the Seine near Giverny (Mist) · Claude Monet"],
+ [14586,"The Poet's Garden · Vincent van Gogh"],
+ [14620,"Cliff Walk at Pourville · Claude Monet"],
+ [87088,"Water Lily Pond · Claude Monet"]
+];
+const works=artCollection.map(x=>x[0]),paintingNames=artCollection.map(x=>x[1]);
+let stage,renderTimer=0,rotateTimer=0,epoch=0,aborter,active='',index=Math.max(0,Math.min(works.length-1,Math.floor(conf.painting)||0));
 const stop=()=>{++epoch;clearTimeout(renderTimer);clearTimeout(rotateTimer);aborter?.abort();aborter=null;if(stage){for(const v of stage.querySelectorAll('video')){v.pause();v.removeAttribute('src');v.load()}for(const im of stage.querySelectorAll('img.sourcedLoop'))im.removeAttribute('src');stage.remove()}stage=null;active='';};
 const visible=()=>!document.hidden&&overlay()&&!overlay().hidden;
 const effect=()=>reduced.matches||document.body.dataset.effects==='still'||(personal()&&typeof prefs!=='undefined'&&prefs.effects==='still')?'still':document.body.dataset.effects==='low'?'low':'adaptive';
@@ -2426,8 +2470,7 @@ function drawScene(id,activeId=id){
  };tick();
  const title=mk('span',scenes.find(s=>s[0]===id)[1]);title.className='sceneLabel';stage.append(title);
 }
-const works=[27992,28560,24645,16568,16571];
-const paintingNames=['A Sunday on La Grande Jatte','The Bedroom','The Great Wave','Water Lilies','Arrival of the Normandy Train'];
+
 function frame(){
  const wall=mk('div'),f=mk('div'),pic=mk('img'),credit=mk('div');wall.className='artWall';f.className='artFrame';credit.className='artCredit';credit.hidden=!conf.caption;pic.alt='Framed artwork';
  f.style.setProperty('--frame',({walnut:'#4d3828',black:'#131313',white:'#f2eee6',gold:'#94754a',none:'transparent'})[conf.frame]);if(conf.frame==='none')f.style.border='0';
