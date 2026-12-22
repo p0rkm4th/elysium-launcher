@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Elysium appliance setup
+Comment=Prepare the per-user Elysium launcher
+Exec=/usr/local/bin/elysium-appliance auto
+Terminal=false
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true

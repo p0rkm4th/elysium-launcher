@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Elysium TV
+Comment=Preview or open Elysium on this device
+Exec=/usr/local/bin/elysium-appliance manual
+Icon=video-display
+Terminal=false
+Categories=AudioVideo;Game;

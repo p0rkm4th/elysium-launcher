@@ -1,0 +1,49 @@
+name: Elysium T9 appliance image
+on:
+  push:
+    branches: [appliance-t9]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  remaster:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated build runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools gnupg curl qemu-system-x86 ovmf tesseract-ocr
+          df -h "$RUNNER_TEMP"
+          # Hosted runner only: reclaim large unrelated preinstalled SDKs.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h "$RUNNER_TEMP"
+      - name: Build Mint Xfce appliance
+        run: |
+          mkdir -p "$RUNNER_TEMP/elysium-output"
+          sudo bash appliance/build-iso.sh "$RUNNER_TEMP/elysium-remaster" "$RUNNER_TEMP/elysium-output/Elysium-T9-Mint-22.3-v42.iso"
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/elysium-output"
+          sudo cp "$RUNNER_TEMP/elysium-remaster/remaster-boot.txt" "$RUNNER_TEMP/elysium-output/"
+      - name: Boot smoke test (UEFI live, no disk)
+        run: python3 appliance/boot-smoke.py "$RUNNER_TEMP/elysium-output/Elysium-T9-Mint-22.3-v42.iso" "$RUNNER_TEMP/elysium-output/smoke" --uefi
+      - name: Upload bootable ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: Elysium-T9-Mint-22.3-v42
+          path: |
+            ${{ runner.temp }}/elysium-output/Elysium-T9-Mint-22.3-v42.iso
+            ${{ runner.temp }}/elysium-output/Elysium-T9-Mint-22.3-v42.iso.sha256
+            ${{ runner.temp }}/elysium-output/remaster-boot.txt
+            ${{ runner.temp }}/elysium-output/smoke
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Upload diagnostic screenshot if boot fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Elysium-T9-boot-diagnostics
+          path: ${{ runner.temp }}/elysium-output/smoke
+          if-no-files-found: ignore
+          retention-days: 3
