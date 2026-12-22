@@ -1,14 +1,14 @@
 {
   "version": 40,
-  "revision": 17,
+  "revision": 18,
   "files": {
     "elysium-private-compatible-full-update.zip": {
-      "sha256": "e9b8bfe537cb7f1e3237f40bff74d25534e0d69e95dd47aed06603c3cc9ee8b9",
-      "size": 249753
+      "sha256": "5303efa40b35f00ed5ef0e74d9b8e5c5a187d72671c9b228794e64393a9618ec",
+      "size": 250069
     },
     "elysium-public-full-update.zip": {
-      "sha256": "6011ab4b2484f5fc3328b74f75300046e573f478e72341f784fac5f586de11fb",
-      "size": 290946
+      "sha256": "b6d615444c70340e67d10e20d1f85bcaf5e3dfb10f71ea0a4488fc07f69d0e07",
+      "size": 291262
     }
   }
 }

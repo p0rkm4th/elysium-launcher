@@ -2349,10 +2349,15 @@ const css=mk('style');css.textContent=`
 #elyIdleStudio :is(video.sourcedLoop,img.sourcedLoop,canvas.sourcedLoop){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#05070b;display:block;filter:none;pointer-events:none}
 #elyIdleStudio canvas.sceneIdle{width:100%;height:100%;object-fit:fill;image-rendering:pixelated}
 #elyIdleStudio .sceneLabel{position:absolute;bottom:5%;left:5%;font-size:clamp(13px,1.6vw,25px);text-shadow:0 2px 6px #000;letter-spacing:.14em;font-weight:500}
-#elyIdleStudio .artWall{width:100%;height:100%;display:grid;place-items:center;background:#1b1917;position:relative}
-#elyIdleStudio .artFrame{box-sizing:border-box;width:94%;height:92%;border:clamp(8px,1.2vw,30px) solid var(--frame);background:var(--mat);padding:var(--matpad);display:grid;place-items:center;box-shadow:inset 0 0 7px #0009,0 5px 20px #0007}
+/* The absolute wall provides a definite viewport-sized box. Explicit
+   zero-minimum tracks prevent intrinsic image dimensions from expanding
+   either grid. Reserve credit space inside the wall rather than overlaying
+   the frame; use the shorter screen dimension for borders and mats. */
+#elyIdleStudio .artWall{position:absolute;inset:0;box-sizing:border-box;min-width:0;min-height:0;padding:3.5vh 3vw;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;align-items:stretch;justify-items:stretch;background:#1b1917;overflow:hidden}
+#elyIdleStudio .artFrame{box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;max-width:100%;max-height:100%;border:clamp(4px,1.8vmin,30px) solid var(--frame);background:var(--mat);padding:var(--matpad);display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);place-items:center;overflow:hidden;box-shadow:inset 0 0 7px #0009,0 5px 20px #0007}
 #elyIdleStudio .artFrame img{position:static!important;width:100%;height:100%;min-width:0;min-height:0;max-width:100%;max-height:100%;object-fit:contain!important;filter:brightness(var(--artlight));border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important}
-#elyIdleStudio .artCredit{position:absolute;bottom:1.5%;left:5%;right:5%;text-align:center;color:#eee;font-size:clamp(11px,1.15vw,20px);text-shadow:0 1px 3px #000}
+#elyIdleStudio .artCredit{position:static;min-width:0;max-height:3em;margin-top:1vh;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-align:center;color:#eee;font-size:clamp(11px,1.7vmin,20px);line-height:1.35;text-shadow:0 1px 3px #000}
+#elyIdleStudio .artCredit[hidden]{display:none!important}
 #elyIdleStudio .scienceConsole{width:90%;height:84%;display:grid;grid-template-columns:1.4fr 1fr;gap:4%;align-items:center;border:1px solid #64b5d877;padding:3%;background:linear-gradient(120deg,#081824ec,#030910);box-sizing:border-box;font:clamp(12px,1.6vw,27px) ui-monospace,monospace;box-shadow:0 0 50px #2985af19}
 #elyIdleStudio .scienceConsole svg{width:100%;height:auto;max-height:70vh}
 #elyIdleStudio .scienceReadout{min-width:0;align-self:center;color:#a2e6ff}
@@ -2406,7 +2411,7 @@ const paintingNames=['A Sunday on La Grande Jatte','The Bedroom','The Great Wave
 function frame(){
  const wall=mk('div'),f=mk('div'),pic=mk('img'),credit=mk('div');wall.className='artWall';f.className='artFrame';credit.className='artCredit';credit.hidden=!conf.caption;pic.alt='Framed artwork';
  f.style.setProperty('--frame',({walnut:'#4d3828',black:'#131313',white:'#f2eee6',gold:'#94754a',none:'transparent'})[conf.frame]);if(conf.frame==='none')f.style.border='0';
- f.style.setProperty('--mat',({ivory:'#d5cbb5',charcoal:'#292929',white:'#e4e2dc',none:'#171717'})[conf.mat]);f.style.setProperty('--matpad',conf.mat==='none'?'0':'clamp(10px,3vw,80px)');f.style.setProperty('--artlight',conf.brightness/100);
+ f.style.setProperty('--mat',({ivory:'#d5cbb5',charcoal:'#292929',white:'#e4e2dc',none:'#171717'})[conf.mat]);f.style.setProperty('--matpad',conf.mat==='none'?'0':'clamp(4px,4.5vmin,80px)');f.style.setProperty('--artlight',conf.brightness/100);
  f.append(pic);wall.append(f,credit);stage.append(wall);return {pic,credit};
 }
 function fallbackArt(i){
