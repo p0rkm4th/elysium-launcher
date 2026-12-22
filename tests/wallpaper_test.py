@@ -12,7 +12,7 @@ class Poster(TestCase):
             project=Path(t)/"project.json";img=project.with_name("still.png")
             img.write_bytes(b"\x89PNG\r\n\x1a\nexample")
             project.write_text(json.dumps({"type":"web","file":"index.html","preview":"still.png"}))
-            self.assertEqual(engine_poster_file(project),img)
+            self.assertEqual(engine_poster_file(project),img.resolve())
             self.assertTrue(_static_poster(img).startswith(b"\x89PNG"))
             project.write_text(json.dumps({"type":"web","file":"index.html","preview":"../outside.png"}))
             with self.assertRaises(ValueError): engine_poster_file(project)

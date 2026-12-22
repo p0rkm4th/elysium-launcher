@@ -17,7 +17,7 @@ class Extensions(unittest.TestCase):
             self.assertEqual(extension_status(install)[1],["start.css"])
             self.assertEqual(repair_extension_stylesheet(install)[1],[])
             self.assertEqual((folder/"start.css").read_bytes(),EXTENSION_START_CSS)
-            self.assertEqual(EXTENSION_START_CSS,(Path(__file__).resolve().parents[1]/"Elysium/Results/start.css").read_bytes())
+            self.assertEqual(EXTENSION_START_CSS,(Path(__file__).resolve().parents[1]/"Elysium/Results/start.css").read_bytes().replace(b"\r\n",b"\n"))
             (folder/"start.css").write_text("custom")
             repair_extension_stylesheet(install)
             self.assertEqual((folder/"start.css").read_text(),"custom")

@@ -11,10 +11,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-22.04, windows-latest]
         python: ['3.9', '3.13']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: 0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,6 +29,9 @@ jobs:
         run: |
           python -m compileall -q desktop_tools.py elysium_update.py install-public.py setup_repair.py play_setup.py start_launcher.py tests
           python -m unittest discover -s tests -p "*_test.py"
+      - name: Verify live opt-in test feed
+        if: github.ref == 'refs/heads/v40-testing' && matrix.python == '3.13'
+        run: python tests/live_test_feed.py
       - name: Install test browser
         run: |
           npm install --no-save playwright

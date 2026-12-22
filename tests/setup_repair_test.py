@@ -61,7 +61,7 @@ class Repair(TestCase):
         b=self.app/"Results/history.css";b.unlink()
         original=r.atomic
         def fail(path,data):
-            if path==a and data==(self.source/"Elysium/launcher.js").read_bytes():raise OSError("simulated failure")
+            if path.resolve()==a.resolve() and data==(self.source/"Elysium/launcher.js").read_bytes():raise OSError("simulated failure")
             original(path,data)
         with patch.object(r,"atomic",fail):
             with self.assertRaises(OSError):r.repair(self.dest,self.source,"public")
