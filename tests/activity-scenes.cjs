@@ -43,7 +43,13 @@ const {chromium}=require('playwright'),{pathToFileURL}=require('url'),path=requi
   await scene.getByRole('button',{name:'Save scene'}).click();await scene.getByRole('button',{name:'Done'}).click();await p.keyboard.press('Control+Alt+e');
   await p.locator('#elyCouchQuick [data-ely-scene-shortcut=game]').click();
   assert.equal(await p.locator('#play').getAttribute('aria-pressed'),'true');
-  await p.reload();await open();await scene.locator('[data-scene-choice=game]').click();assert.equal(await scene.locator('[data-scene-run=game]').isDisabled(),false);
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('elysium.activity.scenes.v1')).game.enabled),true,'saved Game Night is enabled before reload');
+  await p.reload();
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('elysium.activity.scenes.v1')).game.enabled),true,'saved Game Night survives reload');
+  await open();
+  await scene.locator('[data-scene-choice=game]').click();
+  await p.waitForFunction(()=>document.querySelector('#elyActivityScenes [data-scene-choice=game]')?.getAttribute('aria-pressed')==='true'&&document.querySelector('#elyActivityScenes [data-scene-run=game]')?.disabled===false);
+  assert.equal(await scene.locator('[data-scene-run=game]').isDisabled(),false);
   await scene.locator('[data-scene-choice=work]').click();await scene.getByRole('checkbox',{name:'Enable Work Mode'}).check();await scene.getByRole('button',{name:'Save scene'}).click();await scene.locator('[data-scene-run=work]').click();
   if(edition==='public'){assert.ok(await scene.isVisible());assert.match(await scene.getByRole('status').innerText(),/unavailable/)}
   else{assert.equal(await p.locator('#admin').getAttribute('aria-pressed'),'true')}
