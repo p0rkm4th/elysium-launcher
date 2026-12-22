@@ -67,6 +67,17 @@ style.textContent=`
  .elyPagerNext{display:flex;flex:none!important;align-items:center;justify-content:center;gap:clamp(6px,1.2vmin,14px);align-self:center;max-width:100%;margin:0 auto;padding:3px 6px;border:1px solid var(--aeroEdge,#9edbef55);border-radius:12px;background:linear-gradient(150deg,#ffffff15,transparent 70%);font-size:clamp(12px,1.45vmin,20px);color:var(--aeroInk,#f1f8ff)}
  .elyPagerNext[hidden]{display:none!important}
  .elyPagerNext[data-ely-pager-placeholder]{visibility:hidden!important;pointer-events:none}
+ /* The old five-row media grid auto-placed a visible Watch pager after
+    the footer when the history shelf occupied row 4, while hidden Play
+    history let its placeholder land inside row 4. Use one explicit pager
+    track on both media tabs; auto collapses to zero if no pager is shown. */
+ body:is(:not([data-elysium-layout]),[data-elysium-layout="tablet"]) main:has(>.alignedTiles28){
+  grid-template-rows:auto var(--elySearch30,42px) minmax(0,1fr) auto var(--elyHistory30,0px) auto
+ }
+ body:is(:not([data-elysium-layout]),[data-elysium-layout="tablet"]) main:has(>.alignedTiles28)>.elyPagerNext{grid-row:4;grid-column:1;justify-self:center}
+ body:is(:not([data-elysium-layout]),[data-elysium-layout="tablet"]) main:has(>.alignedTiles28)>.ehQuick{grid-row:5}
+ body:is(:not([data-elysium-layout]),[data-elysium-layout="tablet"]) main:has(>.alignedTiles28)>footer{grid-row:6}
+ body:is(:not([data-elysium-layout]),[data-elysium-layout="tablet"]) main:has(>.alignedTiles28)>#adminView{grid-row:2/6}
  .elyPagerNext button{min-width:clamp(38px,5vmin,62px);min-height:clamp(30px,4.1vmin,46px);font-size:clamp(16px,2vmin,24px);padding:3px 10px;border-radius:8px;border:1px solid var(--aeroEdge,#a5dcf466);background:linear-gradient(#ffffff25,#ffffff05 49%,#0003 50%,#0002);color:inherit}
  .elyPagerNext button:disabled{opacity:.38}
  .elyPagerNext button:focus-visible{outline:2px solid var(--ice,#b0e7f0)!important;outline-offset:-3px!important}

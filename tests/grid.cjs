@@ -7,7 +7,7 @@ async function snapshot(page,tab){
  const id={watch:'tiles',play:'games',admin:'adminTiles'}[tab];
  return page.locator('#'+id).evaluate(g=>{
    const rect=e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.width,r.height,r.right,r.bottom]};
-   return {grid:rect(g),pattern:g.dataset.rowLengths28,size:parseFloat(getComputedStyle(g).getPropertyValue('--i26')),overflow:[g.scrollWidth-g.clientWidth,g.scrollHeight-g.clientHeight],
+   return {grid:rect(g),pager:g.nextElementSibling?.matches('.elyPagerNext')?rect(g.nextElementSibling):null,pattern:g.dataset.rowLengths28,size:parseFloat(getComputedStyle(g).getPropertyValue('--i26')),overflow:[g.scrollWidth-g.clientWidth,g.scrollHeight-g.clientHeight],
    tiles:[...g.children].filter(x=>x.getClientRects().length).sort((a,b)=>Number(a.style.gridRowStart)-Number(b.style.gridRowStart)||Number(a.style.gridColumnStart)-Number(b.style.gridColumnStart)).map(e=>{
     const icon=e.matches('.ytwrap')?e.querySelector('a').firstElementChild:e.firstElementChild;
     return rect(icon);
@@ -64,7 +64,7 @@ try{
    const w=check(watch,10),g=check(play,10);
    for(const s of [watch,play])assert.ok(s.overflow[1]<=1);
    assert.equal(watch.pattern,play.pattern);
-   assert.equal(watch.size,play.size);
+   assert.equal(watch.size,play.size,JSON.stringify({width,height,watch:watch.grid,play:play.grid,watchPager:watch.pager,playPager:play.pager}));
    for(let i=0;i<10;i++)for(let k=0;k<4;k++)near(watch.tiles[i][k],play.tiles[i][k],'Watch/Play icon box '+i+' coordinate '+k);
    if(width>=1100){
     assert.equal(watch.pattern,'5,5');assert.equal(play.pattern,'5,5');
