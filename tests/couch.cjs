@@ -17,9 +17,23 @@ try{
   // Two separate Chromium instances represent the focused TV and the phone.
   await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
   const q=await phone.newPage({viewport:{width:390,height:720}});
-  await q.goto(remoteURL);await q.getByRole('button',{name:'→',exact:true}).click();
+  await q.goto(remoteURL);
+  const tvSession=await p.context().newCDPSession(p);
+  await tvSession.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+  // A real phone never takes OS window focus away from the TV. Playwright
+  // mouse clicks in the second Chromium instance can foreground it on
+  // Windows, pausing the TV's deliberately focus-gated remote polling.
+  // Activate the real phone form buttons without moving desktop focus.
+  async function phoneTap(label){
+    const button=q.getByRole('button',{name:label,exact:true});
+    await button.waitFor({state:'visible'});
+    await p.bringToFront();
+    await p.waitForFunction(()=>document.hasFocus()&&!document.hidden);
+    await button.evaluate(el=>el.click());
+  }
+  await phoneTap('→');
   await p.waitForFunction(()=>document.querySelectorAll('#games>a')[1]===document.activeElement);
-  await q.getByRole('button',{name:'Keyboard',exact:true}).click();
+  await phoneTap('Keyboard');
   const k=p.locator('#elyKeyboardNext');await k.waitFor();
   await p.bringToFront();
   await k.getByRole('button',{name:'q',exact:true}).click();
