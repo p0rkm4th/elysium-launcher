@@ -2304,6 +2304,7 @@ if(document.body)attachTVControlsNext();
 (function(){
 'use strict';
 const key='elysium.idle.studio.v1',imageKey='elysium.idle.image.v1';
+const sourced={"zelda-master":["Zelda · Master Sword forest","zelda","https://sweezy-wallpapers.com/wallpapers/legend-of-zelda-master-sword-forest-magic-animated-pc-wallpaper",true],"zelda-horse":["Zelda · Riding at sunset","zelda","https://sweezy-wallpapers.com/wallpapers/link-legend-of-zelda-riding-horse-sunset-live-pc-wallpaper",true],"totoro-stars":["Ghibli · Totoro under the stars","ghibli","https://sweezy-wallpapers.com/wallpapers/cute-totoro-in-space-stars-anime-animated-desktop-wallpaper",true],"totoro-pixel":["Ghibli · Totoro pixel landscape","ghibli","https://sweezy-wallpapers.com/wallpapers/my-neighbor-totoro-pixel-art-animated-desktop-wallpaper",true],"ghibli-noface":["Ghibli · No-Face night forest","ghibli","https://sweezy-wallpapers.com/wallpapers/studio-ghibli-noface-night-forest-animated-desktop-wallpaper",true],"pokemon-gengar":["Pokémon · Sleeping Gengar","pokemon","https://sweezy-wallpapers.com/wallpapers/gengar-pokemon-sleeping-night-animated-desktop-wallpaper",true],"pokemon-mimikyu":["Pokémon · Mimikyu moonlight","pokemon","https://sweezy-wallpapers.com/wallpapers/mimikyu-pokemon-night-sky-crescent-moon-animated-desktop-wallpaper",true],"pokemon-pokopia":["Pokémon · Floating island waterfall","pokemon","https://sweezy-wallpapers.com/wallpapers/pokemon-pokopia-mosslax-floating-island-waterfall-live-wallpaper",true],"minecraft-rain":["Minecraft · Rainy forest window","minecraft","https://sweezy-wallpapers.com/wallpapers/minecraft-rainy-window-forest-view-live-desktop-wallpaper",true],"hollow-knight":["Hollow Knight · Blue forest cave","zelda","https://sweezy-wallpapers.com/wallpapers/hollow-knight-the-knight-blue-forest-cave-live-desktop-wallpaper",true],"cyberpunk-neon":["Cyberpunk · Rainy neon city","cyber","https://sweezy-wallpapers.com/wallpapers/cyberpunk-rainy-city-neon-signs-animated-desktop-wallpaper",true],"cyberpunk-oni":["Cyberpunk · Oni mask","cyber","https://sweezy-wallpapers.com/wallpapers/cyberpunk-oni-mask-swords-animated-desktop-wallpaper",true],"castlevania-castle":["Castlevania · Moonlit castle","castlevania","https://www.desktophut.com/PC-Castlevania-Castle-Live-Wallpaper-Free",false],"metroid-space":["Metroid · Space collection","metroid","https://ko-fi.com/s/e731a0042a",false],"skyrim-whiterun":["Skyrim · Whiterun","skyrim","https://www.desktophut.com/Skyrim-Whiterun-Live-Wallpaper-Free",false],"silent-hill":["Silent Hill · Foggy town","silent","https://www.desktophut.com/Silent-Hill-Live-Wallpaper",false],"cult-lamb":["Cult of the Lamb · Artist GIF","castlevania","https://www.newgrounds.com/art/view/cryptidodo/cult-of-the-lamb-gif",false],"ghibli-train":["Ghibli · Spirited Away train (artist pack)","ghibli","https://ko-fi.com/s/5b6d5672fa",false]};
 const scenes=[
  ['haunt','Haunt Glance · Underworld','Classic'],
  ['gallery','Framed art gallery','Art'],
@@ -2321,7 +2322,8 @@ const scenes=[
  ['orbit','Orbital command · UTC','Science'],
  ['solar','Solar system · Earth observatory','Science'],
  ['chronos','Chronometric station · World time','Science'],
- ['deep','Deep space scope','Science']
+ ['deep','Deep space scope','Science'],
+ ...Object.entries(sourced).map(([k,v])=>['source-'+k,v[0]+' · sourced loop','Online franchise'])
 ];
 const read=k=>{try{return localStorage.getItem(k)}catch{return null}},write=(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}};
 const defaults={mode:'haunt',frame:'walnut',mat:'ivory',brightness:75,interval:10,caption:false,painting:0};
@@ -2337,11 +2339,12 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const personal=()=>!!document.querySelector('#adminSettings');
 const overlay=()=>document.querySelector('#idleOverlay,#screen');
 let stage,renderTimer=0,rotateTimer=0,epoch=0,aborter,active='',index=Math.max(0,Math.min(4,Math.floor(conf.painting)||0));
-const stop=()=>{++epoch;clearTimeout(renderTimer);clearTimeout(rotateTimer);aborter?.abort();aborter=null;stage?.remove();stage=null;active='';};
+const stop=()=>{++epoch;clearTimeout(renderTimer);clearTimeout(rotateTimer);aborter?.abort();aborter=null;if(stage){for(const v of stage.querySelectorAll('video')){v.pause();v.removeAttribute('src');v.load()}for(const im of stage.querySelectorAll('img.sourcedLoop'))im.removeAttribute('src');stage.remove()}stage=null;active='';};
 const visible=()=>!document.hidden&&overlay()&&!overlay().hidden;
 const effect=()=>reduced.matches||document.body.dataset.effects==='still'||(personal()&&typeof prefs!=='undefined'&&prefs.effects==='still')?'still':document.body.dataset.effects==='low'?'low':'adaptive';
 const css=mk('style');css.textContent=`
 #elyIdleStudio{position:absolute;inset:0;z-index:30;overflow:hidden;background:#05070b;display:grid;place-items:center;color:#deefff;isolation:isolate;pointer-events:none}
+#elyIdleStudio :is(video.sourcedLoop,img.sourcedLoop,canvas.sourcedLoop){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#05070b;display:block;filter:none;pointer-events:none}
 #elyIdleStudio canvas.sceneIdle{width:100%;height:100%;object-fit:fill;image-rendering:pixelated}
 #elyIdleStudio .sceneLabel{position:absolute;bottom:5%;left:5%;font-size:clamp(13px,1.6vw,25px);text-shadow:0 2px 6px #000;letter-spacing:.14em;font-weight:500}
 #elyIdleStudio .artWall{width:100%;height:100%;display:grid;place-items:center;background:#1b1917;position:relative}
@@ -2373,7 +2376,7 @@ const palette={
  minecraft:['#102d35','#214b4a','#426b50','#c6e495','#1c392b'],
  silent:['#242829','#5c6563','#abb0a4','#d9ccab','#333837']
 };
-function drawScene(id){
+function drawScene(id,activeId=id){
  const can=mk('canvas');can.className='sceneIdle';can.width=480;can.height=270;stage.append(can);
  const bg=mk('canvas');bg.width=480;bg.height=270;const x=bg.getContext('2d'),ctx=can.getContext('2d'),p=palette[id],w=480,h=270;
  if(!x||!ctx)return;let rand=0;for(const ch of id)rand=rand*31+ch.charCodeAt(0);
@@ -2389,7 +2392,7 @@ function drawScene(id){
  if(id==='metroid'){for(let i=0;i<18;i++){const a=i*28,b=r()*70;rect(p[4],a,0,16,30+b);rect(p[1],a+4,0,7,24+b);rect(p[3],a+4,b+20,5,3)}}
  if(id==='cyber'||id==='silent'||id==='pokemon'||id==='castlevania'||id==='zelda'||id==='ghibli'){for(let i=0;i<9;i++){let a=i*57+Math.floor(r()*12),t=id==='cyber'?45+Math.floor(r()*100):25+Math.floor(r()*38),b=177-t;rect(p[0],a,b,40,t);rect(p[1],a+3,b+4,34,t-4);if(['castlevania','zelda'].includes(id)){rect(p[0],a-3,b-8,7,9);rect(p[0],a+36,b-8,7,9);rect(p[0],a+14,b-19,12,20)}else if(id==='pokemon'||id==='ghibli'){for(let q=0;q<8;q++)rect(p[0],a+q*2,b-q*2,40-q*4,3)}for(let j=0;j<Math.floor(t/12);j++)for(let k=0;k<3;k++)if(r()>.25)rect(p[3],a+7+k*11,b+8+j*12,3,5)}}
  rect(p[0],0,199,w,5);for(let i=0;i<36;i++)rect(p[1],Math.floor(r()*w),211+Math.floor(r()*52),5+Math.floor(r()*19),1);
- const started=performance.now();const tick=()=>{if(!visible()||active!==id)return;const still=effect()==='still',t=still?0:(performance.now()-started)/1000;ctx.drawImage(bg,0,0);
+ const started=performance.now();const tick=()=>{if(!visible()||active!==activeId)return;const still=effect()==='still',t=still?0:(performance.now()-started)/1000;ctx.drawImage(bg,0,0);
   for(let i=0;i<9;i++){const a=Math.floor((i*59+t*(1+i%3))%w),b=221+i%3*12;ctx.fillStyle=p[3];ctx.fillRect(a,b,2,2);ctx.fillStyle=p[2];ctx.fillRect(a-2,b+2,6,3);ctx.fillRect(a+Math.floor(t*2+i)%2,b+5,2,3)}
   if(id==='cyber'||id==='ghibli'||id==='metroid'){for(let i=0;i<3;i++){const a=Math.floor((i*165+t*7)%w);ctx.fillStyle=p[3];ctx.fillRect(a,98+i*9,9,2);ctx.fillStyle=p[2];ctx.fillRect(a+2,96+i*9,4,2)}}
   if(!still)renderTimer=setTimeout(tick,effect()==='low'?500:250);
@@ -2450,17 +2453,48 @@ function science(id){
 function start(id){
  stop();if(!visible()||id==='haunt')return;active=id;stage=mk('div');stage.id='elyIdleStudio';overlay().append(stage);
  const back=mk('button','Return');back.className='idleReturn';back.type='button';back.onclick=()=>{if(personal())window.wake?.();else document.querySelector('#wake')?.click()};stage.append(back);
- if(id==='gallery'||id==='personal')gallery(id);else if(palette[id])drawScene(id);else science(id);
+ if(id==='gallery'||id==='personal')gallery(id);else if(id.startsWith('source-')&&Object.hasOwn(sourced,id.slice(7)))sourcedScene(id);else if(palette[id])drawScene(id);else science(id);
+}
+function sourcedScene(id){
+ const key=id.slice(7),meta=sourced[key],ticket=epoch,root=stage;
+ drawScene(meta[1],id);
+ const credit=mk('span',meta[0]+' · sourced loop not installed. Install or import from Idle Studio.');credit.className='sceneLabel';root.querySelector('.sceneLabel')?.remove();root.append(credit);
+ const probe=mk('script');probe.src=new URL('idle-loops/index.js?at='+Date.now(),location.href).href;
+ function failed(){probe.remove()}
+ probe.onerror=failed;
+ probe.onload=()=>{
+  probe.remove();if(ticket!==epoch||!visible())return;
+  const kind=window.ElysiumIdleLoopIndex?.[key];if(!['gif','mp4'].includes(kind))return;
+  const url=new URL('idle-loops/'+key+'.'+kind,location.href).href;
+  const media=mk(kind==='gif'?'img':'video');media.className='sourcedLoop';media.style.visibility='hidden';
+  const show=()=>{
+   if(ticket!==epoch||!visible()){media.remove();return}
+   const w=kind==='gif'?media.naturalWidth:media.videoWidth,h=kind==='gif'?media.naturalHeight:media.videoHeight;
+   if(!w||!h||w>3840||h>2160){media.remove();return}
+   clearTimeout(renderTimer);root.querySelector('canvas.sceneIdle')?.remove();
+   credit.textContent=meta[0]+' · '+(meta[3]?'Sweezy Wallpapers':'Imported from source')+' · '+w+'×'+h;
+   if(kind==='gif'&&effect()==='still'){
+    const can=mk('canvas');can.width=w;can.height=h;can.className='sourcedLoop';can.getContext('2d').drawImage(media,0,0);root.insertBefore(can,credit);media.removeAttribute('src');media.remove()
+   }else{
+    media.style.visibility='visible';if(kind==='mp4'&&effect()!=='still')media.play().catch(()=>{});else if(kind==='mp4')media.pause()
+   }
+  };
+  media.onerror=()=>{media.remove();credit.textContent='Cached loop could not be decoded. Offline fallback active.'};
+  if(kind==='gif'){media.alt=meta[0];media.onload=show}else{media.muted=true;media.loop=true;media.playsInline=true;media.preload='auto';media.onloadeddata=show}
+  root.insertBefore(media,credit);media.src=url
+ };
+ // Local cache metadata is requested only during the selected idle screen.
+ delete window.ElysiumIdleLoopIndex;document.head.append(probe)
 }
 function panel(){
  const d=mk('details');d.dataset.idleStudioPanel='';d.append(mk('summary','Idle Studio · Screensavers & art'));
  const s=mk('select');s.setAttribute('aria-label','Idle scene');
- for(const g of ['Classic','Art','Franchise','Science']){const group=mk('optgroup');group.label=g;for(const [id,title,cat] of scenes)if(cat===g)group.append(new Option(title,id));s.append(group)}
+ for(const g of ['Classic','Art','Franchise','Online franchise','Science']){const group=mk('optgroup');group.label=g;for(const [id,title,cat] of scenes)if(cat===g)group.append(new Option(title,id));s.append(group)}
  if(personal())s.add(new Option('Keep legacy idle selection','legacy'));
  s.value=personal()&& !read(key)?'legacy':conf.mode;
  const label=(title,input)=>{let l=mk('label',title);l.append(input);return l};
  s.onchange=()=>{if(s.value==='legacy'){try{localStorage.removeItem(key)}catch{};if(personal()){prefs.mode=5;save()}}else{choose('mode',s.value);if(personal()){prefs.mode=s.value==='haunt'?9:5;save()}}};
- d.append(label('Idle scene',s),mk('p','Franchise scenes are original pixel-art homages. Art mode loads public-domain museum artwork only while selected. Import your own image or animated GIF for a personal idle screen.'));
+ d.append(label('Idle scene',s),mk('p','Choose original pixel-art homages or sourced franchise GIF/MP4 loops. Install individual source animations for personal use; cached playback is offline. Art mode loads public-domain museum artwork only while selected.'));
  for(const [k,title,choices] of [['frame','Frame finish',[['walnut','Walnut'],['black','Black'],['white','White'],['gold','Antique gold'],['none','No frame']]],['mat','Mat color',[['ivory','Ivory'],['charcoal','Charcoal'],['white','White'],['none','No mat']]],['interval','Art rotation',[['0','Hold'],['1','1 minute'],['5','5 minutes'],['10','10 minutes'],['30','30 minutes'],['60','1 hour']]]]){
   const a=mk('select');a.setAttribute('aria-label',title);for(const [v,n] of choices)a.add(new Option(n,v));a.value=String(conf[k]);a.onchange=()=>choose(k,k==='interval'?Number(a.value):a.value);d.append(label(title,a));
  }
@@ -2471,7 +2505,8 @@ function panel(){
  upload.onchange=()=>{const f=upload.files[0];if(!f)return;if(!/^(image\/(png|jpeg|webp|gif))$/.test(f.type)||f.size>2*1024*1024){info.textContent='Choose a PNG, JPEG, WebP or GIF under 2 MiB.';return}const reader=new FileReader();reader.onload=()=>{const im=new Image();im.onload=()=>{if(im.naturalWidth>3840||im.naturalHeight>2160){info.textContent='Image must fit within 3840 × 2160.';return}if(write(imageKey,reader.result)){choose('mode','personal');s.value='personal';if(personal()){prefs.mode=5;save()}info.textContent='Saved on this device.'}else info.textContent='Storage full; previous image kept.'};im.onerror=()=>info.textContent='Invalid image.';im.src=reader.result};reader.readAsDataURL(f)};
  const remove=mk('button','Remove imported artwork');remove.type='button';remove.onclick=()=>{try{localStorage.removeItem(imageKey)}catch{};info.textContent='Imported artwork removed.'};
  const preview=mk('button','Preview selected idle scene');preview.type='button';preview.onclick=()=>{d.closest('dialog')?.close();if(personal())show();else document.querySelector('#idle')?.click()};
- d.append(label('Local artwork',upload),remove,preview,info,mk('p','Brightness is a software dimmer, not a TV light sensor. Use your TV’s own ambient and panel-protection settings.'));
+ const catalog=mk('button','Install / manage sourced animations');catalog.type='button';catalog.onclick=()=>window.open('http://127.0.0.1:'+(personal()?17661:17660)+'/idle-loops'+(s.value.startsWith('source-')?'?scene='+encodeURIComponent(s.value.slice(7)):''),'_blank','noopener,noreferrer');
+ d.append(catalog,label('Local artwork',upload),remove,preview,info,mk('p','Brightness is a software dimmer, not a TV light sensor. Use your TV’s own ambient and panel-protection settings.'));
  return d;
 }
 function install(){
@@ -2489,7 +2524,7 @@ function install(){
   const list=document.querySelector('#list'),picker=document.querySelector('#choices');
   list?.addEventListener('click',e=>{const b=e.target.closest('button');if(picker?.dataset.gallery==='false'&&b&&!b.dataset.studioMode){try{localStorage.removeItem(key)}catch{};host.querySelector('[data-idle-studio-panel]')?.remove()}});
   const appendChoices=()=>{if(!picker?.open||picker.dataset.gallery!=='false'||list.querySelector('[data-studio-mode]'))return;
-   for(const group of ['Art','Franchise','Science']){const heading=mk('h3',group+' · Idle Studio');heading.className='pickerGroup21';list.append(heading);
+   for(const group of ['Art','Franchise','Online franchise','Science']){const heading=mk('h3',group+' · Idle Studio');heading.className='pickerGroup21';list.append(heading);
     for(const [id,name,g] of scenes)if(g===group){const b=mk('button',name);b.type='button';b.dataset.studioMode=id;b.setAttribute('aria-pressed',String(!!read(key)&&conf.mode===id));if(read(key)&&conf.mode===id)b.classList.add('chosen');b.onclick=()=>{choose('mode',id);prefs.mode=5;save();for(const e of list.querySelectorAll('button')){e.classList.toggle('chosen',e===b);e.setAttribute('aria-pressed',String(e===b))}host.querySelector('[data-idle-studio-panel]')?.remove()};list.append(b)}
    }
   };new MutationObserver(appendChoices).observe(list,{childList:true});new MutationObserver(appendChoices).observe(picker,{attributes:true,attributeFilter:['open']});

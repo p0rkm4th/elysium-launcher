@@ -286,6 +286,21 @@ helper version, the last update state, and the current Play Setup session.
 The one-click Repair missing files option restores only missing, allowed launcher and helper files from a hash-verified matching stable or numbered test build, or restores the known missing stylesheet.
 It does not alter existing customizations or approve browser permissions.
 
+### Sourced franchise idle animations
+
+Idle Studio includes eighteen sourced franchise selections, in addition to
+the existing original pixel scenes. Twelve are downloadable individually
+from [Sweezy Wallpapers](https://sweezy-wallpapers.com/) for personal use
+(GIF or efficient 1080p MP4). Six further creator/catalog links cover
+Castlevania, Metroid, Skyrim, Silent Hill, Cult of the Lamb and a Ghibli artist
+pack; download from the source and import an ordinary local GIF/MP4.
+Choose an **Online franchise** idle scene, then **Install / manage sourced
+animations**, and download or import only that selection. Playback is local
+and requires no network once installed. No third-party media is included in
+the app, update archives or personalization exports. Motion pauses or becomes
+a still frame when hidden or reduced-motion is selected. Source artists retain
+their rights; use these files only as permitted by their respective sources.
+
 ### Activity scenes and system audio
 
 In **Settings → Activity scenes**, enable Movie Night, Game Night or Work Mode,

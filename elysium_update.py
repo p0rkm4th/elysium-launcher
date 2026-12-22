@@ -869,7 +869,7 @@ def serve(root, channel):
         def log_message(self, *_):
             pass
 
-        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False, themes=False, flashpoint=False, extensions=False, uninstall=False, remote=False, telemetry=False, repair=False, couch=False, wol=False, appliance=False, library=False, htpc=False, remote_play=False, target_status=None, lighting=False):
+        def page(self, message="", action=None, code=200, play=False, desktop=False, accent="b0e7f0", welcome=False, values=None, wallpaper=False, themes=False, flashpoint=False, extensions=False, uninstall=False, remote=False, telemetry=False, repair=False, couch=False, wol=False, appliance=False, library=False, htpc=False, remote_play=False, target_status=None, lighting=False, idle_loops=False, idle_selected=""):
             form = lambda cmd, label: (f'<form method="post" action="/{cmd}"><input type="hidden" name="token" value="{nonce}">'
                                        f'<button type="submit">{label}</button></form>')
             main = form(*action) if action else form("check", "Check GitHub for updates")
@@ -1039,6 +1039,11 @@ def serve(root, channel):
                            '<button type="submit">Start sleep timer</button></form>')
                 main+='<p>Close this tab to return to Elysium. When the timer expires, the computer enters its normal system sleep state, pausing the launcher and playback.</p>'
                 main+='<button type="button" id="couchReturn">Return to Elysium</button>'
+            if idle_loops:
+                import desktop_tools
+                undo=""
+                try:main=desktop_tools.idle_loop_page(install,nonce,idle_selected)
+                except (OSError,ValueError,TypeError,KeyError):main="<p>Idle animation library could not be read safely.</p>"
             if lighting:
                 import desktop_tools
                 undo=""
@@ -1079,7 +1084,7 @@ def serve(root, channel):
                 except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as err:
                     main='<p>Dashboard unavailable: '+html.escape(str(err))+'</p>'
                 main+='<p><button id="couchReturn" type="button">Return to Elysium</button></p>'
-            heading = "Activity scene lighting" if lighting else "HTPC dashboard" if htpc else "Remote-play dashboard" if remote_play else "Elysium Game Library" if library else "Elysium TV appliance mode" if appliance else "Wake gaming PC" if wol else "Elysium Couch Controls" if couch else "Elysium Repair Center" if repair else "Haunt collector telemetry" if telemetry else "Phone remote" if remote else "Uninstall Elysium" if uninstall else "Browser extensions" if extensions else "Flashpoint Infinity" if flashpoint else "Franchise themes" if themes else "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
+            heading = "Franchise animation library" if idle_loops else "Activity scene lighting" if lighting else "HTPC dashboard" if htpc else "Remote-play dashboard" if remote_play else "Elysium Game Library" if library else "Elysium TV appliance mode" if appliance else "Wake gaming PC" if wol else "Elysium Couch Controls" if couch else "Elysium Repair Center" if repair else "Haunt collector telemetry" if telemetry else "Phone remote" if remote else "Uninstall Elysium" if uninstall else "Browser extensions" if extensions else "Flashpoint Infinity" if flashpoint else "Franchise themes" if themes else "Wallpaper sources" if wallpaper else "Welcome to Elysium" if welcome else "Elysium Launcher Setup" if desktop else ("Elysium Play Setup" if play else "Elysium Updates")
             label = "Private edition (shared components only)" if channel == "private" else "Public edition"
             try:
                 display_version="v"+str(install.version)
@@ -1107,7 +1112,7 @@ def serve(root, channel):
                     f'<main><h1>{heading}</h1><p>{label} · {display_version}</p>'
                     f'<p>Install: {html.escape(str(install.root))}</p>'
                     f'<p role="status">{html.escape(message)}</p>{main}{undo}'
-                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint or extensions or uninstall or remote or telemetry or repair or couch or wol or appliance or library or htpc or remote_play or lighting) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>' + (f'<script nonce="{nonce}">'+"""(()=>{const b=document.getElementById('couchReturn');b.onclick=()=>window.close();let t=0,last=-1;function tick(){clearTimeout(t);if(document.hidden||!document.hasFocus()){last=-1;return}let p;try{p=[...(navigator.getGamepads?.()||[])].find(p=>p?.connected&&p.mapping==='standard')}catch{}if(!p)return;const a=[12,13,14,15,0,1].findIndex(i=>p.buttons[i]?.pressed);if(a>=0&&a!==last){const nodes=[...document.querySelectorAll('button,select,a[href],input:not([type=hidden])')];const i=nodes.indexOf(document.activeElement);if(a<4){if(document.activeElement.matches('select')&&a<2){const s=document.activeElement;s.selectedIndex=Math.max(0,Math.min(s.options.length-1,s.selectedIndex+(a===0?-1:1)))}else nodes[(Math.max(0,i)+(a===0||a===2?-1:1)+nodes.length)%nodes.length]?.focus()}else if(a===4){document.activeElement.click()}else window.close()}last=a;t=setTimeout(tick,100)}for(const e of ['gamepadconnected','gamepaddisconnected','focus','blur'])addEventListener(e,tick);document.addEventListener('visibilitychange',tick);tick()})()"""+"</script>" if couch or library or htpc or remote_play or repair else "") + extension_js).encode()
+                    + ('' if (desktop or welcome or wallpaper or themes or flashpoint or extensions or uninstall or remote or telemetry or repair or couch or wol or appliance or library or htpc or remote_play or lighting or idle_loops) else '<p>Updates leave browser data and local configuration alone. After installing, reload Elysium.</p>') + '</main>' + (f'<script nonce="{nonce}">'+"""(()=>{const b=document.getElementById('couchReturn');b.onclick=()=>window.close();let t=0,last=-1;function tick(){clearTimeout(t);if(document.hidden||!document.hasFocus()){last=-1;return}let p;try{p=[...(navigator.getGamepads?.()||[])].find(p=>p?.connected&&p.mapping==='standard')}catch{}if(!p)return;const a=[12,13,14,15,0,1].findIndex(i=>p.buttons[i]?.pressed);if(a>=0&&a!==last){const nodes=[...document.querySelectorAll('button,select,a[href],input:not([type=hidden])')];const i=nodes.indexOf(document.activeElement);if(a<4){if(document.activeElement.matches('select')&&a<2){const s=document.activeElement;s.selectedIndex=Math.max(0,Math.min(s.options.length-1,s.selectedIndex+(a===0?-1:1)))}else nodes[(Math.max(0,i)+(a===0||a===2?-1:1)+nodes.length)%nodes.length]?.focus()}else if(a===4){document.activeElement.click()}else window.close()}last=a;t=setTimeout(tick,100)}for(const e of ['gamepadconnected','gamepaddisconnected','focus','blur'])addEventListener(e,tick);document.addEventListener('visibilitychange',tick);tick()})()"""+"</script>" if couch or library or htpc or remote_play or repair else "") + extension_js).encode()
             self.send_response(code)
             for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                          ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
@@ -1129,7 +1134,7 @@ def serve(root, channel):
                 self.send_response(200);self.send_header("Content-Type","application/json")
                 self.send_header("Cache-Control","no-store");self.send_header("Content-Length",str(len(body)))
                 self.end_headers();self.wfile.write(body);return
-            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes", "/flashpoint", "/extensions", "/uninstall", "/remote", "/telemetry", "/repair", "/couch", "/wol", "/appliance", "/library", "/htpc", "/remote-play","/lighting"):
+            if not self.good_host() or u.path not in ("/", "/play", "/desktop", "/welcome", "/wallpaper", "/themes", "/flashpoint", "/extensions", "/uninstall", "/remote", "/telemetry", "/repair", "/couch", "/wol", "/appliance", "/library", "/htpc", "/remote-play","/lighting","/idle-loops"):
                 self.send_error(404)
                 return
             accent = self.accent(u.query)
@@ -1137,7 +1142,7 @@ def serve(root, channel):
                 try:raw=parse_qs(u.query,max_num_fields=2).get("look",[""])[0]
                 except ValueError:raw=""
                 if raw:chosen_dashboard_look=desktop_tools.dashboard_look(raw)
-            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper",themes=u.path=="/themes",flashpoint=u.path=="/flashpoint",extensions=u.path=="/extensions",uninstall=u.path=="/uninstall",remote=u.path=="/remote",telemetry=u.path=="/telemetry",repair=u.path=="/repair",couch=u.path=="/couch",wol=u.path=="/wol",appliance=u.path=="/appliance",library=u.path=="/library",htpc=u.path=="/htpc",remote_play=u.path=="/remote-play",lighting=u.path=="/lighting")
+            self.page(play=u.path=="/play",desktop=u.path=="/desktop",accent=accent,welcome=u.path=="/welcome",wallpaper=u.path=="/wallpaper",themes=u.path=="/themes",flashpoint=u.path=="/flashpoint",extensions=u.path=="/extensions",uninstall=u.path=="/uninstall",remote=u.path=="/remote",telemetry=u.path=="/telemetry",repair=u.path=="/repair",couch=u.path=="/couch",wol=u.path=="/wol",appliance=u.path=="/appliance",library=u.path=="/library",htpc=u.path=="/htpc",remote_play=u.path=="/remote-play",lighting=u.path=="/lighting",idle_loops=u.path=="/idle-loops",idle_selected=parse_qs(u.query,max_num_fields=4).get("scene",[""])[0] if u.path=="/idle-loops" and u.query.count("&")<4 else "")
 
         @staticmethod
         def accent(value):
@@ -1154,7 +1159,7 @@ def serve(root, channel):
                 return
             try:
                 n = int(self.headers.get("Content-Length", "0"))
-                if not 0 < n < (12000 if self.path in ("/welcome-save","/welcome-discover","/library-scan","/wallpaper-saved","/wallpaper-manual","/lighting-save") else 512):
+                if not 0 < n < (12000 if self.path in ("/welcome-save","/welcome-discover","/library-scan","/wallpaper-saved","/wallpaper-manual","/lighting-save","/idle-import") else 512):
                     raise ValueError()
                 form = self.rfile.read(n).decode()
                 token = parse_qs(form, max_num_fields=44).get("token", [""])[0]
@@ -1254,6 +1259,16 @@ def serve(root, channel):
                         else:msg=desktop_tools.wol_forget(install)
                     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError) as err:msg="Wake action stopped. "+str(err)
                     self.page(msg,wol=True)
+                elif self.path in ("/idle-download","/idle-import","/idle-remove"):
+                    import desktop_tools
+                    values=parse_qs(form,max_num_fields=44);scene=values.get("scene",[""])[0]
+                    try:
+                        if self.path=="/idle-remove":msg=desktop_tools.idle_loop_remove(install,scene)
+                        elif values.get("personal")!=["yes"]:raise ValueError("Confirm personal use before downloading or importing.")
+                        elif self.path=="/idle-download":msg=desktop_tools.idle_loop_download(install,scene,values.get("format",[""])[0])
+                        else:msg=desktop_tools.idle_loop_import(install,scene,values.get("file",[""])[0])
+                    except (OSError,ValueError,TypeError,KeyError) as err:msg="Idle animation action stopped: "+str(err)
+                    self.page(msg,idle_loops=True,idle_selected=scene)
                 elif self.path in ("/lighting-save","/lighting-test","/lighting-remove"):
                     import desktop_tools
                     values=parse_qs(form,max_num_fields=44);scene=values.get("scene",[""])[0]

@@ -1,4 +1,4 @@
-const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path'),{pathToFileURL}=require('node:url');
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs'),{pathToFileURL}=require('node:url');
 (async()=>{const b=await chromium.launch({headless:true,executablePath:process.env.ELYSIUM_TEST_BROWSER});try{
  const p=await b.newPage({viewport:{width:1280,height:720}}),errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.route('https://api.artic.edu/**',r=>r.abort());
@@ -8,6 +8,21 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  await select('pokemon');const scene=p.locator('#elyIdleStudio canvas');await scene.waitFor();assert.equal(await scene.evaluate(c=>c.width),480);
  const first=await scene.evaluate(c=>c.toDataURL());await p.waitForTimeout(700);assert.notEqual(await scene.evaluate(c=>c.toDataURL()),first);
  await p.keyboard.press('Escape');await p.locator('#elyIdleStudio').waitFor({state:'detached'});
+ // Real local GIF asset, supplied by the fixture, not a network mock.
+ const cache=path.join(process.argv[2],'public/Elysium/idle-loops');fs.mkdirSync(cache,{recursive:true});
+ fs.writeFileSync(path.join(cache,'index.js'),'window.ElysiumIdleLoopIndex={"zelda-master":"gif"};');
+ fs.writeFileSync(path.join(cache,'zelda-master.gif'),Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));
+ await select('source-zelda-master');
+ await p.locator('#elyIdleStudio img.sourcedLoop').waitFor({state:'visible'});
+ assert.match(await p.locator('#elyIdleStudio img.sourcedLoop').getAttribute('src'),/idle-loops\/zelda-master.gif$/);
+ assert.match(await p.locator('#elyIdleStudio .sceneLabel').innerText(),/Sweezy Wallpapers/);
+ await p.emulateMedia({reducedMotion:'reduce'});await p.locator('#elyIdleStudio canvas.sourcedLoop').waitFor({state:'visible'});
+ assert.equal(await p.locator('#elyIdleStudio img.sourcedLoop').count(),0);
+ await p.keyboard.press('Escape');await p.locator('#elyIdleStudio').waitFor({state:'detached'});
+ await p.emulateMedia({reducedMotion:'no-preference'});
+ await select('source-totoro-stars');await p.locator('#elyIdleStudio canvas.sceneIdle').waitFor();
+ assert.match(await p.locator('#elyIdleStudio .sceneLabel').innerText(),/not installed/);
+ await p.keyboard.press('Escape');
  await select('lunar');await p.locator('.scienceReadout p').filter({hasText:'Illumination estimate'}).waitFor();await p.keyboard.press('Escape');
  await select('gallery');await p.locator('.artFrame img').waitFor();assert.ok(await p.locator('.artFrame img').evaluate(img=>img.src.startsWith('data:image/svg+xml,')));await p.keyboard.press('Escape');
  await p.reload();await p.locator('#idle').click();await p.locator('.artFrame img').waitFor();

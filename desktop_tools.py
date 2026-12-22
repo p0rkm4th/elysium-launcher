@@ -2807,5 +2807,143 @@ def lighting_protocol_request(root,channel,uri):
     return True
 
 
+# User-selected, personal-use animation library. No third-party media is
+# distributed in the application/update or requested until a user chooses it.
+IDLE_LOOP_SOURCES={
+ "zelda-master":("Zelda · Master Sword forest","zelda","legend-of-zelda-master-sword-forest-magic-animated-pc-wallpaper"),
+ "zelda-horse":("Zelda · Riding at sunset","zelda","link-legend-of-zelda-riding-horse-sunset-live-pc-wallpaper"),
+ "totoro-stars":("Ghibli · Totoro under the stars","ghibli","cute-totoro-in-space-stars-anime-animated-desktop-wallpaper"),
+ "totoro-pixel":("Ghibli · Totoro pixel landscape","ghibli","my-neighbor-totoro-pixel-art-animated-desktop-wallpaper"),
+ "ghibli-noface":("Ghibli · No-Face night forest","ghibli","studio-ghibli-noface-night-forest-animated-desktop-wallpaper"),
+ "pokemon-gengar":("Pokémon · Sleeping Gengar","pokemon","gengar-pokemon-sleeping-night-animated-desktop-wallpaper"),
+ "pokemon-mimikyu":("Pokémon · Mimikyu moonlight","pokemon","mimikyu-pokemon-night-sky-crescent-moon-animated-desktop-wallpaper"),
+ "pokemon-pokopia":("Pokémon · Floating island waterfall","pokemon","pokemon-pokopia-mosslax-floating-island-waterfall-live-wallpaper"),
+ "minecraft-rain":("Minecraft · Rainy forest window","minecraft","minecraft-rainy-window-forest-view-live-desktop-wallpaper"),
+ "hollow-knight":("Hollow Knight · Blue forest cave","zelda","hollow-knight-the-knight-blue-forest-cave-live-desktop-wallpaper"),
+ "cyberpunk-neon":("Cyberpunk · Rainy neon city","cyber","cyberpunk-rainy-city-neon-signs-animated-desktop-wallpaper"),
+ "cyberpunk-oni":("Cyberpunk · Oni mask","cyber","cyberpunk-oni-mask-swords-animated-desktop-wallpaper"),
+}
+IDLE_LOOP_MANUAL={
+ "castlevania-castle":("Castlevania · Moonlit castle","castlevania","https://www.desktophut.com/PC-Castlevania-Castle-Live-Wallpaper-Free"),
+ "metroid-space":("Metroid · Space collection","metroid","https://ko-fi.com/s/e731a0042a"),
+ "skyrim-whiterun":("Skyrim · Whiterun","skyrim","https://www.desktophut.com/Skyrim-Whiterun-Live-Wallpaper-Free"),
+ "silent-hill":("Silent Hill · Foggy town","silent","https://www.desktophut.com/Silent-Hill-Live-Wallpaper"),
+ "cult-lamb":("Cult of the Lamb · Artist GIF","castlevania","https://www.newgrounds.com/art/view/cryptidodo/cult-of-the-lamb-gif"),
+ "ghibli-train":("Ghibli · Spirited Away train (artist pack)","ghibli","https://ko-fi.com/s/5b6d5672fa"),
+}
+IDLE_LOOP_LIMIT=32*1024*1024
+IDLE_LOOP_TOTAL=256*1024*1024
+
+def idle_loop_catalog():
+    return {**{k:(title,palette,"https://sweezy-wallpapers.com/wallpapers/"+slug,True) for k,(title,palette,slug) in IDLE_LOOP_SOURCES.items()},
+            **{k:(title,palette,url,False) for k,(title,palette,url) in IDLE_LOOP_MANUAL.items()}}
+
+def idle_loop_dir(install,create=False):
+    from elysium_update import Install
+    folder=install.app/"idle-loops"
+    if create:folder.mkdir(exist_ok=True)
+    if not folder.exists() and not folder.is_symlink():return None
+    return Install.directory(folder)
+
+def idle_loop_index(install):
+    from elysium_update import regular
+    folder=idle_loop_dir(install)
+    if folder is None:return {}
+    p=folder/"index.json"
+    if not p.exists() and not p.is_symlink():return {}
+    if regular(p).stat().st_size>4096:raise ValueError("Idle library index too large.")
+    raw=json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(raw,dict) or any(k not in idle_loop_catalog() or v not in ("gif","mp4") for k,v in raw.items()):raise ValueError("Invalid idle library index.")
+    return {k:v for k,v in raw.items() if (folder/(k+"."+v)).exists() and not (folder/(k+"."+v)).is_symlink()}
+
+def idle_loop_validate(data,kind):
+    if not data or len(data)>IDLE_LOOP_LIMIT:raise ValueError("Animation must be at most 32 MiB.")
+    if kind=="gif":
+        if data[:6] not in (b"GIF87a",b"GIF89a") or len(data)<14:raise ValueError("Not a GIF animation.")
+        w,h=struct.unpack("<HH",data[6:10])
+        if not 1<=w<=3840 or not 1<=h<=2160:raise ValueError("GIF exceeds 4K display dimensions.")
+    elif kind=="mp4":
+        if len(data)<24 or data[4:8]!=b"ftyp":raise ValueError("Not an MP4 file.")
+    else:raise ValueError("Unsupported animation format.")
+
+def idle_loop_save(install,scene,kind,data):
+    from elysium_update import atomic,regular
+    if scene not in idle_loop_catalog():raise ValueError("Unknown idle animation.")
+    idle_loop_validate(data,kind)
+    folder=idle_loop_dir(install,True);index=idle_loop_index(install);p=folder/(scene+"."+kind)
+    total=0
+    for k,v in index.items():
+        if k!=scene:total+=regular(folder/(k+"."+v)).stat().st_size
+    if total+len(data)>IDLE_LOOP_TOTAL:raise ValueError("Idle library is full. Remove a cached animation first.")
+    if p.exists() or p.is_symlink():regular(p)
+    atomic(p,data)
+    old=index.get(scene);index[scene]=kind
+    atomic(folder/"index.json",json.dumps(index).encode())
+    atomic(folder/"index.js",("window.ElysiumIdleLoopIndex="+json.dumps(index)+";\n").encode())
+    if old and old!=kind:
+        previous=folder/(scene+"."+old)
+        if previous.exists() and not previous.is_symlink():regular(previous).unlink()
+    return "Saved "+idle_loop_catalog()[scene][0]+" locally. Go back to Elysium and preview that idle scene."
+
+def idle_loop_download(install,scene,kind):
+    from urllib.request import Request,HTTPRedirectHandler,build_opener,ProxyHandler
+    from urllib.parse import urlsplit
+    if scene in IDLE_LOOP_MANUAL:raise ValueError("This source requires downloading from the linked page, then Import local animation.")
+    if scene not in IDLE_LOOP_SOURCES or kind not in ("gif","mp4"):raise ValueError("Unknown source or format.")
+    if idle_loop_index(install).get(scene)==kind:return "This animation is already installed."
+    url=idle_loop_catalog()[scene][2]+"/downloads/"+("gif_1k" if kind=="gif" else "video_1k")
+    hosts={"sweezy-wallpapers.com","sweezy-wallpapers.5cf9aed3fa2eaca0030d93da0ae93649.r2.cloudflarestorage.com"}
+    class IdleRedirect(HTTPRedirectHandler):
+        def redirect_request(self,req,fp,code,msg,headers,newurl):
+            u=urlsplit(newurl)
+            if u.scheme!="https" or u.hostname not in hosts or u.port not in (None,443) or u.username or u.password:raise ValueError("Unexpected wallpaper download host.")
+            return super().redirect_request(req,fp,code,msg,headers,newurl)
+    mime="image/gif" if kind=="gif" else "video/mp4"
+    with build_opener(IdleRedirect()).open(Request(url,headers={"User-Agent":"Elysium-Idle-Library","Accept":mime}),timeout=15) as response:
+        content_type=response.headers.get("Content-Type","").split(";")[0].strip().lower()
+        if content_type not in (mime,"application/octet-stream"):raise ValueError("Source did not return animation media.")
+        length=response.headers.get("Content-Length")
+        if length and int(length)>IDLE_LOOP_LIMIT:raise ValueError("This file exceeds 32 MiB; choose efficient MP4 or import a smaller loop.")
+        data=response.read(IDLE_LOOP_LIMIT+1)
+    return idle_loop_save(install,scene,kind,data)
+
+def idle_loop_import(install,scene,raw):
+    from elysium_update import library_local,regular
+    if not raw or len(raw)>1024 or any(c in raw for c in "\x00\r\n"):raise ValueError("Choose one local downloaded GIF or MP4.")
+    p=Path(raw).expanduser()
+    if not library_local(p) or p.suffix.lower() not in (".gif",".mp4") or not p.is_file():raise ValueError("Choose one ordinary local GIF or MP4 file.")
+    if regular(p).stat().st_size>IDLE_LOOP_LIMIT:raise ValueError("File exceeds 32 MiB.")
+    with p.open("rb") as f:data=f.read(IDLE_LOOP_LIMIT+1)
+    return idle_loop_save(install,scene,p.suffix.lower()[1:],data)
+
+def idle_loop_remove(install,scene):
+    from elysium_update import atomic,regular
+    if scene not in idle_loop_catalog():raise ValueError("Unknown idle animation.")
+    index=idle_loop_index(install);kind=index.pop(scene,None)
+    if kind:
+        directory=idle_loop_dir(install)
+        atomic(directory/"index.json",json.dumps(index).encode())
+        atomic(directory/"index.js",("window.ElysiumIdleLoopIndex="+json.dumps(index)+";\n").encode())
+        regular(directory/(scene+"."+kind)).unlink()
+    return "Cached animation removed; the offline scene remains available."
+
+def idle_loop_page(install,nonce,selected=""):
+    catalog=idle_loop_catalog();index=idle_loop_index(install)
+    selected=selected if selected in catalog else next(iter(catalog))
+    options="".join(f'<option value="{key}"{" selected" if key==selected else ""}>{html.escape(row[0])}{" · installed" if key in index else ""}</option>' for key,row in catalog.items())
+    token=f'<input type="hidden" name="token" value="{nonce}">'
+    select=f'<label>Franchise loop <select name="scene">{options}</select></label>'
+    consent='<label><input type="checkbox" name="personal" value="yes" required> I am downloading this wallpaper for my own personal, non-commercial device only.</label>'
+    body='<p>Source animations are downloaded individually for use on this personal device. No media is bundled or downloaded in the background. The efficient 1080p MP4 version generally uses less bandwidth and decoding work; GIF remains available where supported. For entries marked download from source, use the linked page and import the file. Each cached file is limited to 32 MiB.</p>'
+    body+='<p><a href="https://sweezy-wallpapers.com/terms" target="_blank" rel="noreferrer">Source terms</a>. Original authors retain their rights; do not redistribute these files.</p>'
+    body+=f'<form method="post" action="/idle-download">{token}{select}<label>Format <select name="format"><option value="gif">Original GIF (1080p)</option><option value="mp4">Efficient MP4 (1080p)</option></select></label>{consent}<button>Download selected loop</button></form>'
+    body+=f'<form method="post" action="/idle-import">{token}{select}<label>Downloaded local GIF or MP4 <input name="file" maxlength="1024" required placeholder="Absolute local file path"></label>{consent}<button>Import local animation</button></form>'
+    body+=f'<form method="post" action="/idle-remove">{token}{select}<button>Remove selected cached loop</button></form>'
+    body+='<h2>Sources and available animations</h2><ul>'
+    for key,(title,_,url,direct) in catalog.items():
+        body+=f'<li><a href="{html.escape(url,quote=True)}" target="_blank" rel="noreferrer">{html.escape(title)}</a> · {"GIF / MP4 direct download" if direct else "Download from source and import"}{" · installed "+index[key].upper() if key in index else ""}</li>'
+    return body+'</ul>'
+
+
 if __name__=="__main__":
     main()
