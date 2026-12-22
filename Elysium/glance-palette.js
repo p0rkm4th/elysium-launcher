@@ -835,6 +835,20 @@ function attachSettings40(){
   const home=make('button','Streaming Home overlay');home.type='button';home.onclick=()=>{if(document.dispatchEvent(new Event('elysium:home-overlay-setup',{cancelable:true})))open.onclick()};
   grid.append(...buttons,open,home);
   const recovery=make('details');recovery.dataset.helperRecovery='';recovery.append(make('summary','Helper recovery'));
+  const startup=make('p','');startup.dataset.startupStatus='';startup.hidden=true;
+  let startupRead=false;
+  recovery.addEventListener('toggle',()=>{
+   if(!recovery.open||startupRead)return;startupRead=true;
+   const probe=make('script');probe.src=new URL('startup-status.js?at='+Date.now(),location.href).href;
+   const finish=()=>{probe.remove();const value=window.ElysiumStartupStatus;delete window.ElysiumStartupStatus;
+    if(!startup.isConnected)return;
+    startup.hidden=false;
+    if(value&&['ready','degraded'].includes(value.state)&&typeof value.message==='string'&&value.message.length<=1000&&Number.isFinite(value.at)&&value.at>0){
+     startup.textContent='Last startup '+(value.state==='ready'?'ready':'needs attention')+' · '+new Date(value.at*1000).toLocaleString()+' · '+value.message;
+    }else startup.textContent='No startup report yet. Open Elysium from the installed launcher to run startup checks.';
+   };
+   probe.onload=finish;probe.onerror=finish;document.head.append(probe);
+  });
   const result=make('p','');result.setAttribute('role','status');
   const local=make('button','Restart local helper');local.type='button';
   local.onclick=()=>{
@@ -863,7 +877,7 @@ function attachSettings40(){
    document.dispatchEvent(new Event('elysium:restart-browser-helper',{cancelable:true}));
    setTimeout(()=>location.reload(),1500)
   };
-  recovery.append(make('p','Local helper restarts without opening a second Elysium tab. Browser Helper refreshes this tab; if disabled in Brave, enable it from Browser extensions.'),local,browser,result);
+  recovery.append(make('p','Local helper restarts without opening a second Elysium tab. Browser Helper refreshes this tab; if disabled in Brave, enable it from Browser extensions.'),startup,local,browser,result);
   section.append(title,grid,hint,recovery);return section;
  }
  if(publicSettings){
@@ -1177,7 +1191,7 @@ if(document.body)attachCouchKeyboard();
 function attachPhoneRemote(){
  const personal=!!document.querySelector('#adminSettings');
  if(!personal&&!document.querySelector('#settings'))return;
- let timer=0,watch=false,token='',seq=0,loading=false,failures=0;
+ let timer=0,watch=false,token='',seq=0,loading=false,failures=0,queueFingerprint=null;
  function add(){
   const panel=document.querySelector('[data-settings-tools40] .toolGrid40');
   if(panel&&!panel.querySelector('[data-remote-next]')){
@@ -1194,7 +1208,13 @@ function attachPhoneRemote(){
   script.onload=()=>{
    script.remove();loading=false;failures=0;
    const s=window.ElysiumRemoteState;delete window.ElysiumRemoteState;
-   if(Array.isArray(s?.queue))document.dispatchEvent(new CustomEvent('elysium:companion-queue',{detail:s.queue}));
+   // An in-flight file load may finish after a blur/hide. Do not schedule
+   // another read or publish hidden UI work; focus sync reads fresh state.
+   if(document.hidden||!document.hasFocus())return;
+   if(Array.isArray(s?.queue)){
+    const fingerprint=JSON.stringify(s.queue);
+    if(fingerprint!==queueFingerprint){queueFingerprint=fingerprint;document.dispatchEvent(new CustomEvent('elysium:companion-queue',{detail:s.queue}))}
+   }
    if(!s?.active||!Number.isFinite(s.expires)||s.expires<=Date.now()||!Array.isArray(s.commands)){watch=false;return}
    if(token!==s.id){token=s.id;seq=0}
    for(const c of s.commands.slice(-24)){
@@ -2841,22 +2861,37 @@ if(document.readyState!=='complete'&&!window.ElysiumWatchSearch)document.addEven
   }catch{return null}
  };
  let artSerial=0;
- function refresh(grid){
-  for(const a of grid.querySelectorAll('a[href]')){
-   if(a.dataset.custom!==undefined||a.dataset.optionalWatch!==undefined||(!document.querySelector('#adminSettings')&&!a.classList.contains('default26')))continue;
-   const id=fromURL(a);if(!id||!marks[id])continue;
-   let face=a.firstElementChild;if(!face)continue;
-   if(face.querySelector('svg[data-ely-clear-brand="'+id+'"]'))continue;
+ function refresh(a,personal){
+   if(a.dataset.custom!==undefined||a.dataset.optionalWatch!==undefined||(!personal&&!a.classList.contains('default26')))return;
+   const id=fromURL(a);if(!id||!marks[id])return;
+   let face=a.firstElementChild;if(!face)return;
+   if(face.querySelector('svg[data-ely-clear-brand="'+id+'"]'))return;
    if(face.tagName==='IMG'){const b=document.createElement('div');b.className='symbol';face.onerror=null;face.replaceWith(b);face=b}
    if(face.tagName==='svg'){const b=document.createElement('div');b.className='symbol';face.replaceWith(b);face=b}
    face.dataset.elyClearFace='';face.setAttribute('aria-hidden','true');
    const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 120 100');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.dataset.elyClearBrand=id;svg.setAttribute('class','tileGlyph36');svg.innerHTML=marks[id].replaceAll('__MARK__','ely-'+id+'-'+(++artSerial)+'-');
    face.replaceChildren(svg);
-  }
  }
  const init=()=>{
+  const personal=!!document.querySelector('#adminSettings');
   for(const id of ['tiles','games']){const grid=document.getElementById(id);if(!grid)continue;
-   refresh(grid);new MutationObserver(()=>refresh(grid)).observe(grid,{childList:true,subtree:true});
+   for(const a of grid.querySelectorAll('a[href]'))refresh(a,personal);
+   // A badge update in one tile must not rescan every streaming/game link.
+   // Observe actual changed anchors (or anchors in newly mounted wrappers)
+   // once per mutation batch, including legacy delayed image replacements.
+   new MutationObserver(records=>{
+    const affected=new Set();
+    for(const record of records){
+     const anchor=record.target.closest?.('a[href]');if(anchor)affected.add(anchor);
+     if(anchor)continue;
+     for(const el of record.addedNodes){
+      if(el.nodeType!==1)continue;
+      if(el.matches('a[href]'))affected.add(el);
+      else for(const a of el.querySelectorAll('a[href]'))affected.add(a);
+     }
+    }
+    for(const a of affected)if(grid.contains(a))refresh(a,personal);
+   }).observe(grid,{childList:true,subtree:true});
   }
  };
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

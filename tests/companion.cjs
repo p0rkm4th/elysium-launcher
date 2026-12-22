@@ -16,6 +16,15 @@ try{
   await q.getByLabel('Search on Elysium').fill('Test couch search');
   await q.getByRole('button',{name:'Send to TV search'}).click();
   await p.waitForFunction(()=>document.querySelector('#search input')?.value==='Test couch search');
+  // Active polling remains responsive but an unchanged queue must not
+  // dispatch repeated UI work on each 180 ms read.
+  await p.evaluate(()=>{
+   window.queueEvents=0;window.remoteReads=0;
+   document.addEventListener('elysium:companion-queue',()=>queueEvents++);
+   new MutationObserver(records=>{for(const rec of records)for(const n of rec.addedNodes)if(n.tagName==='SCRIPT'&&n.src.includes('phone-remote-state.js?'))remoteReads++}).observe(document.head,{childList:true});
+  });
+  await p.waitForFunction(()=>remoteReads>=3);
+  assert.equal(await p.evaluate(()=>queueEvents),0,'stable queue should not be re-dispatched');
   // Queue should be non-disruptive even with the launcher hidden.
   await p.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'))});
   await q.getByLabel('Title',{exact:true}).fill('Queued film');await q.getByLabel('Media link (optional)').fill('https://example.com/watch/1');

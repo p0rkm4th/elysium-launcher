@@ -414,6 +414,11 @@ function makeTile(data){
  a.addEventListener('click',()=>markUsage(data.name));a.addEventListener('auxclick',e=>{if(e.button===1)markUsage(data.name)});
  return a;
 }
+// Retain an unchanged first-page catalog instead of rebuilding every SVG,
+ // anchor and handler on repeated tab visits. Usage sorting and profile
+ // edits are still evaluated; a later page keeps the original reset-to-first
+ // behavior, and externally replaced nodes invalidate the cache.
+const rendered=new Map();
 function render(id){
  const seed=(P.BUILTIN[id]||[]).map(([id,name,url,icon,color])=>({id,name,url,icon,color,builtin:true}));
  if(id==='watch')for(const [id,name,,,url,color,icon,glyph] of window.ElysiumWatchSearch?.enabledExtras()||[])if(!tab('watch').shortcuts.some(x=>x.url===url&&!x.hidden))seed.push({id,name,url,color,icon,glyph,builtin:true,optional:true});
@@ -424,8 +429,11 @@ function render(id){
  if(id==='watch'&&(!document.body.dataset.elysiumLayout||document.body.dataset.elysiumLayout==='tablet')){
   const at=sorted.findIndex(([x])=>x.builtin&&x.id==='peacock');if(at>=0)sorted.splice(Math.min(10,sorted.length-1),0,sorted.splice(at,1)[0]);
  }
- grids[id].replaceChildren(...sorted.map(([x])=>makeTile(x)));
- if(!items.length){const empty=btn('Add a Work shortcut',()=>openSettings('work'));empty.classList.add('empty26');grids[id].append(empty)}
+ const grid=grids[id],signature=JSON.stringify(sorted.map(([x])=>x)),cached=rendered.get(id);
+ if(cached?.signature===signature&&Number(grid.dataset.elyPage||1)===1&&grid.children.length===cached.nodes.length&&cached.nodes.every((n,i)=>grid.children[i]===n))return;
+ grid.replaceChildren(...sorted.map(([x])=>makeTile(x)));
+ if(!items.length){const empty=btn('Add a Work shortcut',()=>openSettings('work'));empty.classList.add('empty26');grid.append(empty)}
+ rendered.set(id,{signature,nodes:[...grid.children]});
 }
 function switchTab(id){
  if(id==='work'&&!tab('work').enabled)id='watch';

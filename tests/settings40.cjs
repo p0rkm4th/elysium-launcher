@@ -4,6 +4,7 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict'),fs=
  try{
   for(const [edition,port] of [['public',17660],['private',17661]].filter(x=>(process.env.ELYSIUM_TEST_EDITIONS||'public,private').split(',').includes(x[0])))for(const viewport of [{width:390,height:720},{width:1280,height:720},{width:3840,height:2160}]){
    const p=await browser.newPage({viewport});const errors=[];p.on('pageerror',e=>errors.push(e.message));
+   fs.writeFileSync(path.join(root,edition,'Elysium/startup-status.js'),'window.ElysiumStartupStatus='+JSON.stringify({state:'degraded',message:'Fixture startup check needs attention.',at:Math.floor(Date.now()/1000)})+';');
    await p.goto(pathToFileURL(path.join(root,edition,'Elysium/Elysium.html')).href);
    await p.locator('#setup').click();
    if(edition==='private')await p.getByRole('button',{name:'System',exact:true}).click();
@@ -13,7 +14,9 @@ const {chromium}=require('playwright'), assert=require('node:assert/strict'),fs=
    const bounds=await dialog.evaluate(d=>({scroll:d.scrollWidth,client:d.clientWidth}));
    assert.ok(bounds.scroll<=bounds.client+2,JSON.stringify(bounds));
    if(viewport.width===1280)await p.screenshot({path:path.join(root,edition+'-settings.png')});
+   assert.equal(await panel.locator('[data-startup-status]').isVisible(),false);
    await panel.locator('[data-helper-recovery] summary').click();
+   await panel.getByText(/Last startup needs attention.*Fixture startup check needs attention/).waitFor();
    // Simulate OS protocol invocation, not a fake browser navigation.
    await p.evaluate(()=>{const original=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.href.startsWith('elysium-helper-')){const request=this.href.split('/').filter(Boolean).at(-1);window.recoveryLink=this.href;window.ElysiumHelperRecovery={request,state:'ready',message:'Local helper restarted and verified.'};return}return original.call(this)}});
    const before=p.url();await panel.getByRole('button',{name:'Restart local helper',exact:true}).click();

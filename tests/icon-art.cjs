@@ -17,6 +17,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  assert.equal(await p.locator('#games a[aria-label="Xbox"] svg[data-ely-clear-brand=xbox]').count(),1);
  assert.equal(await p.locator('#games a[aria-label="Flashpoint"] svg[data-ely-clear-brand=flashpoint]').count(),1);
  assert.equal(await p.locator('#games>a').count(),10);
+ // Six unchanged tab visits must reuse every anchor and its completed art.
+ // Measure actual node identity, not elapsed time on a shared CI runner.
+ await p.evaluate(()=>window.catalogNodes=['tiles','games'].map(id=>[...document.getElementById(id).children]));
+ for(let i=0;i<3;i++){await p.locator('#watch').click();await p.locator('#play').click()}
+ assert.equal(await p.evaluate(()=>['tiles','games'].reduce((sum,id,i)=>sum+[...document.getElementById(id).children].filter((node,j)=>node!==catalogNodes[i][j]).length,0)),0);
+ // Usage ordering still invalidates a changed catalog. No app is launched.
+ const promoted=await p.locator('#games>a').last().evaluate(a=>{const name=a.getAttribute('aria-label');a.addEventListener('click',e=>e.preventDefault(),{once:true,capture:true});a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return name});
+ await p.locator('#watch').click();await p.locator('#play').click();
+ assert.equal(await p.locator('#games>a').first().getAttribute('aria-label'),promoted);
  // A synthetic legacy private grid represents the actual old direct-image
  // markup and delayed Play asset replacement, without copying private data.
  const q=await b.newPage();
@@ -27,8 +36,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  assert.equal(await q.locator('#tiles a[data-custom] img').count(),1);
  assert.equal(await q.locator('#games a[href="elysium://dolphin"] img').count(),1);
  assert.equal(await q.locator('#games svg[data-ely-clear-brand=ps5]').count(),1);
- await q.evaluate(()=>{document.querySelector('#games a[href="elysium://ps5"] .symbol').replaceChildren(new Image())});
+ await q.evaluate(()=>{
+  window.artReads={};const desc=Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype,'href');
+  Object.defineProperty(HTMLAnchorElement.prototype,'href',{...desc,get(){const key=this.getAttribute('href');artReads[key]=(artReads[key]||0)+1;return desc.get.call(this)}});
+  document.querySelector('#games a[href="elysium://ps5"] .symbol').replaceChildren(new Image());
+ });
  await q.locator('#games svg[data-ely-clear-brand=ps5]').waitFor({state:'attached'});
  assert.equal(await q.locator('#games a[href="elysium://ps5"] img').count(),0);
+ const reads=await q.evaluate(()=>({...artReads}));
+ assert.ok(reads['elysium://ps5']>=1&&reads['elysium://ps5']<=2,JSON.stringify(reads));
+ assert.equal(reads['elysium://dolphin']||0,0,'unrelated anchor must not be re-read');
  console.log('PASS clear Aero marks for public tiles and legacy private images, custom art and transparent emblems preserved');
  }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});

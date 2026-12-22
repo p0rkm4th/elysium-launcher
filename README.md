@@ -464,3 +464,25 @@ is left open and displays the recovery outcome.
 and refreshes the current Elysium tab. If Brave has disabled the extension,
 enable it in Browser extensions first; the website cannot override a
 browser extension permission or installation decision.
+
+### Startup recovery (v40 test build 19)
+
+Open Elysium with the installed launcher. A healthy local helper is reused;
+if a new helper fails to start, a bounded retry handles transient socket
+startup problems without killing unrelated processes. If the helper still
+cannot start, the normal launcher can open offline rather than failing to
+open the TV interface (local services remain unavailable).
+
+After a healthy file check, Elysium keeps one small local snapshot of
+allowlisted app files for that exact edition and build. On a later launch it
+can restore absent files from this snapshot, including missing bundled
+helper scripts, without Internet access. It does not overwrite existing
+files, repair corrupt files blindly, add software, change Brave permissions,
+or copy personal settings into the snapshot. A missing or damaged launcher
+bootstrap itself still needs the documented installer/repair path.
+
+**Settings → Helper recovery** shows the last startup report when expanded.
+Use Repair Center for unresolved missing/invalid files and the existing
+browser extension controls if Brave has disabled or not loaded the Helper.
+No continuous background supervisor, network check, or extra timer is
+started for this startup check.

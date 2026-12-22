@@ -38,3 +38,34 @@ that 4.6-second window was 36.6 ms on v36 and 44.3 ms on the v37 texture build.
 These brief software-rendered trials do not show a CPU reduction and aren't a
 hardware power measurement. The optional palette samples one 24×16 thumbnail
 per changed image; selecting or leaving off the feature adds no frame loop.
+
+### v40 catalog and background work (test build 19)
+
+Unchanged first-page public app catalogs retain their actual tile nodes and
+already-rendered SVGs on category revisits. We still evaluate the current
+profile and usage order on every visit, and rebuild when either changes,
+when a later page needs resetting, or when the expected nodes were replaced.
+The browser regression checks identity of all 21 Watch/Play anchors after
+six unchanged category switches (zero replacements), then changes usage
+and verifies that the promoted app moves to the first position.
+
+Shared Watch/Play artwork now processes only the anchors affected by a
+mutation batch, including legacy private artwork that arrives late.
+The browser regression instruments anchor URL reads and replaces the
+PlayStation tile art: the affected anchor is read at most twice (the input
+change and its own resulting mutation), and an unrelated emulator anchor
+is not read at all.
+
+During active phone pairing the existing 180 ms input polling remains
+unchanged. Identical companion-queue data is no longer dispatched to the
+UI on every read, and an in-flight response received after a hide/blur
+no longer continues reading or publishing UI work. The browser regression
+requires at least three active reads while the unchanged queue emits zero
+repeat events; it also verifies that hidden queue changes are picked up
+when the launcher regains focus.
+
+These are deterministic work counters, not CPU, GPU, power, memory, or
+end-to-end input-latency measurements on the T9 Pro. No interval was
+increased and no visual effect was removed. The host matrix runs the
+browser regressions; repeat hardware measurements with the same
+resolution and content before claiming a device-level percentage gain.
