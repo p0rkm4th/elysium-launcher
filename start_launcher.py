@@ -30,25 +30,33 @@ def endpoint_ok(port):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--no-open",action="store_true",help=argparse.SUPPRESS)
+    p.add_argument("--retry-start",action="store_true",help=argparse.SUPPRESS)
     args=p.parse_args()
     app=ROOT/"Elysium" if (ROOT/"Elysium").is_dir() else ROOT
     entry=regular(app/"Elysium.html")
     channel="private" if (app/"private26.js").is_file() else "public"
     helper=regular(ROOT/"elysium_update.py")
-    command=find_brave()
+    command=[] if args.no_open else find_brave()
     if not command and not args.no_open:
         raise ValueError("Brave isn't installed. Run the setup command from the README.")
     if not endpoint_ok(PORTS[channel]):
-        with tempfile_log() as out:
-            proc=subprocess.Popen([sys.executable,str(helper),"--channel",channel],cwd=ROOT,
-                        stdin=subprocess.DEVNULL,stdout=out,stderr=out,**detach())
-        for _ in range(40):
-            if endpoint_ok(PORTS[channel]) or proc.poll() is not None:
-                break
-            time.sleep(.2)
-        if not endpoint_ok(PORTS[channel]):
+        # Native updates may briefly leave the old socket in teardown.
+        # Retry a few times only in that explicit restart path.
+        for attempt in range(4 if args.retry_start else 1):
+            if endpoint_ok(PORTS[channel]):break
+            with tempfile_log() as out:
+                proc=subprocess.Popen([sys.executable,str(helper),"--channel",channel],cwd=ROOT,
+                            stdin=subprocess.DEVNULL,stdout=out,stderr=out,**detach())
+            for _ in range(40):
+                if endpoint_ok(PORTS[channel]) or proc.poll() is not None:break
+                time.sleep(.2)
+            if endpoint_ok(PORTS[channel]):break
             if proc.poll() is None:
                 proc.terminate()
+                try:proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:break
+            if args.retry_start:time.sleep(.5+attempt*.6)
+        if not endpoint_ok(PORTS[channel]):
             raise ValueError("Settings helper did not answer. See elysium-helper.log in this folder.")
     if not args.no_open:
         pending=ROOT/".elysium-welcome.pending"

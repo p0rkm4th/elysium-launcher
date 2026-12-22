@@ -24,7 +24,7 @@ class TestChannelHTTP(unittest.TestCase):
                 code=("from pathlib import Path;import elysium_update as u,desktop_tools as d;"
                       f"u.PORTS[{channel!r}]={port};u.latest_test=lambda c:(2,('https://example.invalid/package',{hashlib.sha256(data).hexdigest()!r},{len(data)}));"
                       f"u.fetch=lambda url,limit:Path({str(file)!r}).read_bytes();"
-                      f"d.wol_marker=lambda i:None;u.serve(Path({str(root)!r}),{channel!r})")
+                      f"d.wol_marker=lambda i:None;assert u.serve(Path({str(root)!r}),{channel!r}) is True")
                 proc=subprocess.Popen([sys.executable,"-B","-c",code],cwd=Path(u.__file__).parent,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 try:
                     origin=f"http://127.0.0.1:{port}";opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -35,6 +35,11 @@ class TestChannelHTTP(unittest.TestCase):
                         except OSError:time.sleep(.1)
                     else:self.fail("Native update server did not start.")
                     self.assertIn("v40 · Testing build 1",page)
+                    with opener.open(origin+"/library",timeout=3) as res:library=res.read().decode()
+                    self.assertIn("Elysium Game Library",library)
+                    self.assertIn("Find local games",library)
+                    self.assertIn("Return to Elysium",library)
+                    self.assertIn("Private edition" if channel=="private" else "Public edition",library)
                     token=re.search(r'name="token" value="([A-Za-z0-9_-]+)"',page)[1]
                     def post(path):
                         with opener.open(urllib.request.Request(origin+path,data=("token="+token).encode(),headers={"Origin":origin}),timeout=4) as res:return res.read().decode()
@@ -47,4 +52,15 @@ class TestChannelHTTP(unittest.TestCase):
                     self.assertTrue(install.rollback());self.assertEqual(install.test_revision,1)
                 finally:
                     if proc.poll() is None:proc.terminate();proc.wait(timeout=5)
+    def test_native_main_restarts_only_after_update(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            (root/"start_launcher.py").write_text("--retry-start")
+            with patch.object(u,"__file__",str(root/"elysium_update.py")),patch.object(sys,"argv",["elysium_update.py","--channel","private"]),patch.object(u,"serve",return_value=True),patch.object(u.subprocess,"Popen") as launch:
+                u.main()
+                self.assertEqual(launch.call_args.args[0],[sys.executable,str(root/"start_launcher.py"),"--no-open","--retry-start"])
+            with patch.object(u,"__file__",str(root/"elysium_update.py")),patch.object(sys,"argv",["elysium_update.py"]),patch.object(u,"serve",return_value=False),patch.object(u.subprocess,"Popen") as launch:
+                u.main()
+                launch.assert_not_called()
 if __name__=="__main__":unittest.main()

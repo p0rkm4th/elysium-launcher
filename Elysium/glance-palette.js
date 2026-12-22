@@ -913,6 +913,7 @@ function attachControllerNext(){
  if(personal)new MutationObserver(insert).observe(document.querySelector('#adminSettings'),{childList:true,subtree:true});
  insert();
  const move=(dir)=>{
+  if(window.ElysiumLayoutNav?.move(['Up','Down','Left','Right'][dir]))return;
   if(dir>=2&&window.ElysiumTabletPages?.move(dir===3?1:-1))return;
   const scope=document.activeElement?.closest('dialog[open]')||[...document.querySelectorAll('dialog:modal')].at(-1)||document.querySelector('main');
   const nodes=[...scope.querySelectorAll('a[href],button,input,select,summary,textarea')].filter(e=>!e.disabled&&e.tabIndex>=0&&e.getClientRects().length&&!e.closest('[inert]'));
@@ -1563,7 +1564,18 @@ if(document.body)attachLivingCityNext();
       border-radius:clamp(3px,.8dvmin,7px)!important
     }
   }
-  @media(forced-colors:active){body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 [data-layout-caption]:focus{outline:3px solid Highlight!important}}
+  /* Distinct, consistent category and utility affordances for each layout. */
+  body[data-elysium-layout="xmb"] main>header nav{gap:clamp(7px,1.15dvmin,22px)!important;padding:clamp(6px,.9dvmin,18px)!important;background:var(--layoutFaceNext)}
+  body[data-elysium-layout="xmb"] main>header nav>button{border-radius:clamp(8px,1.2dvmin,20px)!important;border-bottom:3px solid transparent!important}
+  body[data-elysium-layout="xmb"] main>header nav>button[aria-pressed="true"]{border-bottom-color:var(--ice,#c2eaff)!important;background:color-mix(in srgb,var(--ice,#c2eaff) 13%,transparent)!important}
+  body[data-elysium-layout="xmb"] main>header nav>button:focus-visible,body[data-elysium-layout="dashboard"] main>header nav>button:focus-visible{outline:2px solid var(--ice,#c2eaff)!important;outline-offset:-3px!important}
+  body[data-elysium-layout="dashboard"] main>header nav>button[aria-pressed="true"]{box-shadow:inset 4px 0 var(--ice,#c2eaff)!important}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"],[data-elysium-layout="dock"]) main>footer>button{display:grid!important;place-items:center!important;align-content:center!important;justify-content:center!important;padding:0!important}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"],[data-elysium-layout="dock"]) main>footer>button[hidden]{display:none!important}
+  body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"],[data-elysium-layout="dock"]) main>footer>button>svg{width:clamp(19px,2.65dvmin,48px)!important;height:clamp(19px,2.65dvmin,48px)!important;grid-area:1/1;flex:none}
+  body[data-elysium-layout="xmb"] main>footer>button{border-radius:50%!important}
+  body[data-elysium-layout="dashboard"] main>footer>button{border-radius:clamp(5px,.65dvmin,12px)!important}
+    @media(forced-colors:active){body:is([data-elysium-layout="xmb"],[data-elysium-layout="dashboard"])[data-elysium-layout] main :is(#tiles,#games,#adminTiles).alignedTiles28 [data-layout-caption]:focus{outline:3px solid Highlight!important}}
   `;
   document.head.append(style);
   function labelFor(tile){
@@ -1579,6 +1591,84 @@ if(document.body)attachLivingCityNext();
     const name=labelFor(app);if(name&&app.dataset.layoutCaption!==name)app.dataset.layoutCaption=name;
    }
   }
+  // A layout should change navigation, not just geometry. All inputs share
+  // this dispatcher: keyboard, native/private standard controller, custom
+  // controller and phone remote. Never intercept modal/input navigation.
+  const navIds=['watch','play','admin'],gridIds=['tiles','games','adminTiles'];
+  const remembered=new Map();
+  const usable=e=>!!e&&!e.hidden&&!e.disabled&&e.tabIndex>=0&&!!e.getClientRects().length&&!e.closest('[hidden],[inert]');
+  const currentCategory=()=>navIds.find(id=>document.getElementById(id)?.getAttribute('aria-pressed')==='true')||'watch';
+  const categoryGrid=id=>document.getElementById(gridIds[navIds.indexOf(id)]);
+  const categoryApps=id=>[...(categoryGrid(id)?.children||[])].map(e=>e.matches('.ytwrap')?e.querySelector('a[href]'):e).filter(e=>e?.matches('a[href],button')&&usable(e));
+  const categoryButtons=()=>navIds.map(id=>document.getElementById(id)).filter(usable);
+  const footerControls=()=>[...main.querySelectorAll(':scope>footer>button')].filter(usable);
+  const appKey=e=>JSON.stringify([e.getAttribute('href')||'',e.getAttribute('aria-label')||e.getAttribute('title')||e.textContent.trim()]);
+  function focusApp(id,preferRemembered=true){
+   const apps=categoryApps(id),saved=remembered.get(id);
+   const target=preferRemembered&&saved?apps.find(e=>appKey(e)===saved):null;
+   (target||apps[0]||document.getElementById(id))?.focus();
+  }
+  function remember(e){
+   const id=currentCategory();if(categoryApps(id).includes(e))remembered.set(id,appKey(e));
+  }
+  document.addEventListener('focusin',event=>{if(document.body.dataset.elysiumLayout!=='tablet')remember(event.target)});
+  function changeCategory(delta,enterApp){
+   const buttons=categoryButtons(),id=currentCategory(),at=buttons.findIndex(e=>e.id===id),next=buttons[at+delta];
+   if(!next)return true; // stop at ends; never jump into a hidden Work tab
+   next.click();
+   if(enterApp)focusApp(next.id);else next.focus();
+   return true;
+  }
+  function layoutMove(key){
+   const mode=document.body.dataset.elysiumLayout;
+   if(!['xmb','dashboard','dock'].includes(mode)||!['Left','Right','Up','Down'].includes(key)||document.querySelector('dialog:modal,#elyKeyboardNext:not([hidden]),#idleOverlay:not([hidden]),#screen:not([hidden])'))return false;
+   const from=document.activeElement;
+   if(from?.matches('input,select,textarea,[contenteditable=true]'))return false;
+   const id=currentCategory(),apps=categoryApps(id),tabs=categoryButtons(),tools=footerControls();
+   const inApp=apps.includes(from),inTab=tabs.includes(from),inTool=tools.includes(from);
+   const wide=innerWidth>=760;
+   if(mode==='xmb'){
+    if((inTab||inApp)&&['Left','Right'].includes(key))return changeCategory(key==='Right'?1:-1,inApp);
+    if(inTab&&key==='Down'){if(from.id!==id)from.click();focusApp(from.id);return true}
+    if(inApp&&['Up','Down'].includes(key)){
+     const at=apps.indexOf(from),to=apps[at+(key==='Down'?1:-1)];
+     if(to){to.focus();return true}
+     if(key==='Up'){document.getElementById(id)?.focus();return true}
+     if(tools.length){tools[0].focus();return true}
+     return true
+    }
+    if(inTool&&key==='Up'){focusApp(id);return true}
+   }
+   if(mode==='dashboard'){
+    if(inTab){
+     if(wide&&['Up','Down'].includes(key))return changeCategory(key==='Down'?1:-1,false);
+     if(!wide&&['Left','Right'].includes(key))return changeCategory(key==='Right'?1:-1,false);
+     if((wide&&key==='Right')||(!wide&&key==='Down')){if(from.id!==id)from.click();focusApp(from.id);return true}
+    }
+    if(inApp&&wide&&key==='Left'){
+     const cols=getComputedStyle(categoryGrid(id)).gridTemplateColumns.split(' ').length;
+     if(apps.indexOf(from)%Math.max(1,cols)===0){document.getElementById(id)?.focus();return true}
+    }
+   }
+   if(mode==='dock'){
+    if(inTool&&((wide&&key==='Left')||(!wide&&key==='Up'))){focusApp(id);return true}
+    if(inTool&&((wide&&['Up','Down'].includes(key))||(!wide&&['Left','Right'].includes(key)))){
+     const delta=key==='Down'||key==='Right'?1:-1;tools[tools.indexOf(from)+delta]?.focus();return true
+    }
+    if(inApp&&wide&&key==='Right'){
+     const a=from.getBoundingClientRect(),y=a.top+a.height/2;
+     if(!apps.some(e=>{if(e===from)return false;const r=e.getBoundingClientRect();return r.left>a.left+4&&Math.abs(r.top+r.height/2-y)<a.height/2})&&tools.length){tools[0].focus();return true}
+    }
+   }
+   return false
+  }
+  window.ElysiumLayoutNav={move:layoutMove};
+  // Mouse hover only becomes the navigation origin when nothing is focused.
+  document.addEventListener('keydown',e=>{
+   if(!e.key.startsWith('Arrow')||document.activeElement!==document.body||document.body.dataset.elysiumLayout==='tablet'||document.querySelector('dialog:modal'))return;
+   const hovered=categoryApps(currentCategory()).find(el=>el.matches(':hover'));
+   if(hovered){hovered.focus();if(layoutMove(e.key.slice(5))){e.preventDefault();e.stopImmediatePropagation()}}
+  },true);
   const observer=new MutationObserver(refreshLabels),panels=[];
   let storageWarning='';
   function paint(){
@@ -1845,7 +1935,7 @@ if(document.body)attachTVControlsNext();
  if(!play||!footer||document.getElementById('elyGameLibrary'))return;
  const personal=!!document.getElementById('adminSettings');
  const button=document.createElement('button');button.type='button';button.id='elyGameLibrary';button.className='iconOnly23';
- button.title='Local game library';button.setAttribute('aria-label','Local game library');
+ button.title='Local game library · reopen from the launcher if the local helper is offline';button.setAttribute('aria-label','Local game library');
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
  path.setAttribute('d','M3 7h18v13H3z M5 4h14 M10 11v5 M7.5 13.5h5 M16 12h.1 M18 15h.1');

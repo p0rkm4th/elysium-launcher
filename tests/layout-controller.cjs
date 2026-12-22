@@ -17,6 +17,14 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
   await p.evaluate(i=>Object.assign(window.trialPad.buttons[i],{pressed:true,value:1}),index);await p.waitForTimeout(170);
   await p.evaluate(i=>Object.assign(window.trialPad.buttons[i],{pressed:false,value:0}),index);
   await p.waitForFunction(()=>document.querySelectorAll('#games>a')[1]===document.activeElement,{},{timeout:4000});
+  if(layout==='xmb'){
+   await p.waitForTimeout(140);
+   const press=async i=>{await p.evaluate(i=>Object.assign(window.trialPad.buttons[i],{pressed:true,value:1}),i);await p.waitForTimeout(180);await p.evaluate(i=>Object.assign(window.trialPad.buttons[i],{pressed:false,value:0}),i);await p.waitForTimeout(140)};
+   await press(14);await p.waitForFunction(()=>document.getElementById('watch').getAttribute('aria-pressed')==='true');
+   assert.ok(await p.evaluate(()=>document.querySelector('#tiles').contains(document.activeElement)));
+   await press(15);await p.waitForFunction(()=>document.getElementById('play').getAttribute('aria-pressed')==='true');
+   assert.equal(await apps.nth(1).evaluate(el=>el===document.activeElement),true,'XMB category switch retains app focus');
+  }
   assert.equal(await p.locator('body').getAttribute('data-texture37'),'game-cyber-red');
   assert.equal(await p.locator('body').getAttribute('data-elysium-layout'),layout);
   assert.deepEqual(errors,[]);

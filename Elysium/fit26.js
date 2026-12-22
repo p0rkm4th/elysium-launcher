@@ -88,7 +88,7 @@ document.addEventListener('keydown',e=>{
  if(window.ElysiumTabletPages.page(e.key==='PageDown'?1:-1)){e.preventDefault();e.stopImmediatePropagation()}
 },true);
 if(document.querySelector('#adminSettings')&&typeof window.move==='function'){
- const old=window.move;window.move=function(key,...args){if((key==='Left'||key==='Right')&&window.ElysiumTabletPages.move(key==='Right'?1:-1))return;return old.call(this,key,...args)};
+ const old=window.move;window.move=function(key,...args){if(window.ElysiumLayoutNav?.move(key))return;if((key==='Left'||key==='Right')&&window.ElysiumTabletPages.move(key==='Right'?1:-1))return;return old.call(this,key,...args)};
 }
 function fit(grid,kind){
  grid.classList.add('autoTiles26','alignedTiles28');

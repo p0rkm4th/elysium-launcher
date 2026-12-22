@@ -10,6 +10,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
@@ -575,6 +576,7 @@ def serve(root, channel):
     play_job = None
     play_lines = []
     restart = False
+    relaunch = False
     extension_help = False
     remote_session = None
     found = []
@@ -843,7 +845,7 @@ def serve(root, channel):
             return a.lower() if re.fullmatch(r"[0-9a-fA-F]{6}",a) else "b0e7f0"
 
         def do_POST(self):
-            nonlocal chosen, play_job, restart, extension_help, found, discovery_notes, discovery_ran, remote_session, library_items, library_ran, library_folder
+            nonlocal chosen, play_job, restart, relaunch, extension_help, found, discovery_notes, discovery_ran, remote_session, library_items, library_ran, library_folder
             if not self.good_host() or self.headers.get("Origin") != origin:
                 self.send_error(403)
                 return
@@ -1154,15 +1156,17 @@ def serve(root, channel):
                         raise ValueError("Let Play Setup finish, then check for updates again.")
                     install.apply(data, version, test_revision)
                     title=f"v40 testing build {test_revision}" if test_revision is not None else f"v{version}"
-                    self.page(f"Installed {title}. " + ("Reopen Elysium from its launcher to restart the helper." if native else "Reload Elysium to use it.") + (" Then go to Settings → Browser extensions to reload the existing Helper; do not remove it." if any(n.startswith("Results/") for n in names) else ""))
+                    self.page(f"Installed {title}. " + ("Reload Elysium. Its local helper will restart automatically; if it does not respond, reopen from the launcher." if native else "Reload Elysium to use it.") + (" Then go to Settings → Browser extensions to reload the existing Helper; do not remove it." if any(n.startswith("Results/") for n in names) else ""))
                     restart=native
+                    relaunch=native
                 elif self.path == "/rollback":
                     chosen = None
                     if play_job is not None and play_job.is_alive():
                         raise ValueError("Let Play Setup finish before restoring the previous version.")
                     restored=install.rollback()
-                    self.page("Restored the prior app files. Reopen Elysium from its launcher." if restored else "No previous version is available.")
+                    self.page("Restored the prior app files. Reload Elysium; the helper will restart automatically." if restored else "No previous version is available.")
                     restart=restored
+                    relaunch=restored
                 else:
                     self.send_error(404)
             except HTTPError as err:
@@ -1204,13 +1208,25 @@ def serve(root, channel):
             if due is not None:server.timeout=min(server.timeout,max(.1,due))
             server.handle_request()
         if remote_session is not None:remote_session.stop()
+    return relaunch
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--channel", choices=PORTS, default="public")
     args = parser.parse_args()
-    serve(Path(__file__).resolve().parent, args.channel)
+    root=Path(__file__).resolve().parent
+    if serve(root,args.channel):
+        # The listening socket has closed before the new helper reads the
+        # updated modules. Don't restart after uninstall or setup-pause.
+        launcher=regular(root/"start_launcher.py")
+        flags={"creationflags":subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=="nt" else {"start_new_session":True}
+        try:
+            args=[sys.executable,str(launcher),"--no-open"]
+            if "--retry-start" in launcher.read_text(encoding="utf-8"):args.append("--retry-start")
+            subprocess.Popen(args,cwd=root,stdin=subprocess.DEVNULL,stdout=sys.stdout,stderr=sys.stderr,**flags)
+        except (OSError,ValueError) as err:
+            print("Helper restart could not start; reopen Elysium from its launcher: "+str(err),flush=True)
 
 
 if __name__ == "__main__":

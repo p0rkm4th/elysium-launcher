@@ -361,3 +361,5 @@ A successful response is reachability evidence, not proof of streaming
 readiness; a missing response is unverified. Both native dashboards inherit
 the launcher's palette, texture family and layout density, with no animated
 background or additional rendering loop.
+
+**Layout controls:** XMB uses Left/Right to change visible categories and Up/Down to browse apps, restoring focus per category. On a widescreen Dashboard, Left from the first app column enters the category rail, Up/Down selects categories, and Right returns to the apps. In Workstation Dock, Right at a row edge enters the side dock, Left returns to the selected app, and Up/Down traverses the dock. Tablet paging remains unchanged. Native updates restart the local helper after releasing its socket; if a previous build left localhost offline, reopen the Elysium launcher once.

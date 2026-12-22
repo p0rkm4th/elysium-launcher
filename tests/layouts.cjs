@@ -45,6 +45,17 @@ for(const edition of (process.env.ELYSIUM_TEST_EDITIONS||'public,private').split
   const games=p.locator('#games>a[href]');await games.first().waitFor();assert.ok(await games.first().getAttribute('data-layout-caption'));
   await games.first().focus();await p.keyboard.press(mode==='xmb'||viewport.width===390?'ArrowDown':'ArrowRight');
   assert.equal(await games.nth(1).evaluate(el=>el===document.activeElement),true,edition+' '+viewport.width+' '+mode+' play navigation');
+  if(mode==='xmb'){
+   await p.keyboard.press('ArrowLeft');await p.waitForFunction(()=>document.querySelector('#watch').getAttribute('aria-pressed')==='true');
+   assert.ok(await links.nth(1).evaluate(el=>el===document.activeElement),'XMB restored previous Watch focus');
+   await p.keyboard.press('ArrowRight');await p.waitForFunction(()=>document.querySelector('#play').getAttribute('aria-pressed')==='true');
+   assert.ok(await games.nth(1).evaluate(el=>el===document.activeElement),'XMB restored previous Play focus');
+  }
+  if(mode==='dashboard'&&viewport.width>=760){
+   await games.first().focus();await p.keyboard.press('ArrowLeft');
+   assert.equal(await p.locator('#play').evaluate(el=>el===document.activeElement),true,'dashboard left enters category rail');
+   await p.keyboard.press('ArrowRight');assert.equal(await games.first().evaluate(el=>el===document.activeElement),true,'dashboard right restores app focus');
+  }
   await p.locator('#watch').click();
   assert.deepEqual(await inventory(),watch);
   await p.reload();assert.equal(await p.locator('body').getAttribute('data-elysium-layout'),mode);

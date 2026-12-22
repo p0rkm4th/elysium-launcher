@@ -672,6 +672,7 @@ document.addEventListener('visibilitychange',()=>{
 for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('close',scheduleIdle);
 for(const ev of ['pointerdown','pointermove','wheel','keydown'])document.addEventListener(ev,scheduleIdle,{passive:true});
 function move(dx,dy){
+ if(window.ElysiumLayoutNav?.move(dx<0?'Left':dx>0?'Right':dy<0?'Up':'Down'))return;
  if(dx&&window.ElysiumTabletPages?.move(dx))return;
  const start=document.activeElement;if(!start||start===document.body){keys[active]?.focus();return}
  const area=document.querySelector('dialog[open]')||main,l=start.getBoundingClientRect();let best,score=Infinity;
