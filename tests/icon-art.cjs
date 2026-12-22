@@ -9,7 +9,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
  assert.match(bg,/color-mix|rgba|color\(/);assert.notEqual(bg,'none');
  assert.equal(await p.locator('#tiles>a').count(),11);
  const am=p.locator('#tiles svg[data-ely-clear-brand=applemusic]'),pd=p.locator('#tiles svg[data-ely-clear-brand=pandora]');
- assert.equal(await am.locator('linearGradient').count(),1);assert.ok(await am.locator('path').count()>=4);
+ assert.equal(await am.locator('linearGradient').count(),2);assert.equal(await am.locator('path').count(),2);assert.equal(await am.locator('rect').count(),0);assert.ok(await am.locator('[id$=graphite]').count());
  assert.equal(await pd.locator('linearGradient').count(),1);assert.equal(await pd.locator('clipPath').count(),1);
  for(const mark of [am,pd])assert.ok(await mark.evaluate(svg=>Array.from(svg.querySelectorAll('[fill^="url("], [clip-path^="url("]')).every(e=>[e.getAttribute('fill'),e.getAttribute('clip-path')].filter(v=>v?.startsWith('url(')).every(v=>svg.querySelector('#'+v.slice(5,-1))!==null))));
 
