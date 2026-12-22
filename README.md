@@ -159,4 +159,6 @@ administer; dashboards do not need SSH key access.
 
 ### Franchise-inspired palettes
 
-Search the Theme picker for 80 new palettes. [Browse optional wallpaper sources](THEME-SOURCES.md). The public release contains palettes, not third-party wallpaper files.
+Search or filter the Theme picker for 287 franchise-inspired palettes spanning 24 groups (at least 10 each). [Browse optional wallpaper sources](THEME-SOURCES.md). The public release contains palettes, not third-party wallpaper files.
+
+Personal editions can import the downloaded franchise collection under **Settings → System → About Elysium → Import franchise collection** with the current native helper. This is a local import, not a public release of third-party artwork.

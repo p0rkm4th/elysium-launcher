@@ -499,3 +499,99 @@ def main():
 
 if __name__=="__main__":
     main()
+
+
+def import_franchise_pack(install, filename):
+    """Merge data-only wallpaper and palette assets from Downloads. Never run pack scripts."""
+    import zipfile
+    from urllib.parse import urlsplit
+    from elysium_update import atomic, regular, Install
+    if install.channel != "private" or not (install.app / "private26.js").is_file():
+        raise ValueError("This artwork collection is for an existing personal theme catalog.")
+    if not re.fullmatch(r"Elysium-Franchise-10Plus(?: \(\d+\))?\.zip", filename):
+        raise ValueError("Choose the downloaded Elysium-Franchise-10Plus.zip filename.")
+    pack = regular(Path.home() / "Downloads" / filename)
+    if pack.stat().st_size > 240 * 1024 * 1024:
+        raise ValueError("Theme archive exceeds the size limit.")
+    dest = regular(install.app / "catalog27.js")
+    original = dest.read_bytes()
+    prefix = "window.ElysiumCatalog27 = "
+    c = original.decode("utf-8").strip()
+    if not c.startswith(prefix) or not c.endswith(";"):
+        raise ValueError("This personal catalog format is not supported.")
+    catalog = json.loads(c[len(prefix):-1])
+    current = {row["id"]: row for row in catalog["rows"]}
+    files, rows, art = {}, [], {}
+    def ident(x):
+        return isinstance(x,str) and re.fullmatch(r"frx-[a-z0-9-]{1,72}",x)
+    def word(x):
+        return isinstance(x,str) and 0<len(x)<=160 and not any(ord(ch)<32 for ch in x)
+    def url(x):
+        return isinstance(x,str) and len(x)<=2048 and urlsplit(x).scheme=="https" and bool(urlsplit(x).hostname)
+    def safe_dir(d):
+        if d.exists() or d.is_symlink():Install.directory(d)
+    with zipfile.ZipFile(pack) as z:
+        entries=z.infolist()
+        if len(entries)>1500 or sum(i.file_size for i in entries)>240*1024*1024 or len({i.filename for i in entries})!=len(entries):
+            raise ValueError("Theme archive is too large or has duplicate entries.")
+        member=z.getinfo("pack/themes.json")
+        if member.file_size>2*1024*1024:
+            raise ValueError("Theme manifest is too large.")
+        m=json.loads(z.read(member))
+        if not isinstance(m.get("rows"),list) or not isinstance(m.get("art"),dict) or len(m["rows"])>600:
+            raise ValueError("Invalid theme manifest.")
+        groups, ids=set(),set()
+        for r in m["rows"]:
+            k=r.get("id",""); g=r.get("group")
+            if k in ids or not word(r.get("name")) or not isinstance(r.get("colors"),list) or len(r["colors"])!=5 or not all(isinstance(x,str) and re.fullmatch(r"#[0-9a-fA-F]{6}",x) for x in r["colors"]) or type(r.get("style")) is not int or not 1<=r["style"]<=6:
+                raise ValueError("Invalid or duplicate theme row.")
+            ids.add(k)
+            if g:
+                if not ident(k) or not word(g) or r.get("art")!=k or r.get("grade")!=0 or set(r)!={"id","name","group","art","style","grade","colors"}:
+                    raise ValueError("Invalid franchise theme.")
+                groups.add(k)
+            else:
+                if g is not None or not k.startswith("pal-") or not ident(k[4:]) or set(r)!={"id","name","group","style","colors"}:
+                    raise ValueError("Invalid palette theme.")
+            if k in current and current[k]!=r:
+                raise ValueError("Existing theme conflicts with the pack; nothing was overwritten.")
+            if k not in current:rows.append(r)
+        if set(m["art"])!=groups or {x for x in ids if x.startswith("pal-")}!={"pal-"+x for x in groups}:
+            raise ValueError("Franchise artwork and palette rows are not paired.")
+        for k,a in m["art"].items():
+            if set(a)!={"path","compact","preview","source","image","sourceSize","size","presentation"} or not url(a["source"]) or not url(a["image"]) or not word(a["presentation"]) or a["size"]!=[3840,2160] or not isinstance(a["sourceSize"],list) or len(a["sourceSize"])!=2 or not all(type(x) is int and 1<=x<=32000 for x in a["sourceSize"]):
+                raise ValueError("Invalid artwork metadata.")
+            if k in catalog["art"] and catalog["art"][k]!=a:
+                raise ValueError("Existing artwork conflicts with the pack.")
+            art[k]=a
+            for role,folder in (("path","screen"),("compact","compact"),("preview","previews")):
+                rel=f"wallpapers/{folder}Pack/{k}.webp"
+                if a[role]!=rel:
+                    raise ValueError("Unexpected artwork location.")
+                info=z.getinfo("pack/"+rel)
+                if not 12<=info.file_size<=8*1024*1024:
+                    raise ValueError("Invalid artwork size.")
+                with z.open(info) as f:
+                    hdr=f.read(12)
+                    if not hdr.startswith(b"RIFF") or hdr[8:12]!=b"WEBP":
+                        raise ValueError("Artwork must be WebP.")
+                target=install.app/rel
+                safe_dir(target.parent.parent)
+                safe_dir(target.parent)
+                if target.exists() or target.is_symlink():
+                    if regular(target).read_bytes()!=z.read(info):
+                        raise ValueError("An existing artwork has a different image; no overwrite.")
+                else:
+                    files[target]=info
+        # Only now create exact allowlisted artwork files. Catalog remains unchanged until final replace.
+        for target,info in files.items():
+            target.parent.mkdir(parents=True,exist_ok=True)
+            safe_dir(target.parent)
+            atomic(target,z.read(info))
+    if rows:
+        catalog["rows"].extend(rows)
+        catalog["art"].update(art)
+        with tempfile.NamedTemporaryFile(prefix="catalog27-before-franchise-",suffix=".bak",dir=install.app,delete=False) as f:
+            f.write(original)
+        atomic(dest,(prefix+json.dumps(catalog,ensure_ascii=False,indent=1)+";\n").encode("utf-8"))
+    return f"Imported {len(rows)} themes. Reload your original Elysium tab." if rows else "This collection is already imported. Reload your Elysium tab."

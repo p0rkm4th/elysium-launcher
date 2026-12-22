@@ -370,7 +370,7 @@ if(document.body)attachWallpaperSources37();
 
 // The shared app file travels with every update, including browser-only
 // updates. Rollback restores this file along with the rest of the app.
-const ELYSIUM_BUILD = 37;
+const ELYSIUM_BUILD = 38;
 function attachAbout(){
  const publicSettings=document.querySelector('#settings #settingsContent');
  const privateSettings=document.querySelector('#adminSettings');
@@ -389,7 +389,12 @@ function attachAbout(){
   source.href='https://github.com/p0rkm4th/elysium-launcher';
   source.target='_blank';source.rel='noopener noreferrer';
   const links=document.createElement('p');links.append(notes,' · ',source);
-  details.append(summary,version,description,links);return details;
+  details.append(summary,version,description,links);
+  if(privateSettings){
+   const btn=document.createElement('button');btn.type='button';btn.textContent='Import franchise collection';btn.onclick=()=>window.open('http://127.0.0.1:17661/themes','_blank','noopener,noreferrer');
+   details.append(btn);
+  }
+  return details;
  };
  if(publicSettings)publicSettings.before(make());
  if(privateSettings){

@@ -18,7 +18,7 @@ const {pathToFileURL}=require('node:url'),path=require('node:path');
     }
     await page.goto(pathToFileURL(path.resolve('Elysium/Elysium.html')).href);
     await page.locator('#theme').click();
-    assert.equal(await page.locator('#palettes button').count(),98);
+    assert.equal(await page.locator('#palettes button').count(),305);
     await page.getByRole('searchbox',{name:'Find a palette'}).fill('no-face');
     const theme=page.getByRole('button',{name:/No-Face’s Feast/});
     await theme.click();
@@ -26,6 +26,6 @@ const {pathToFileURL}=require('node:url'),path=require('node:path');
     assert.match(id,/^theme37-\d+$/);
     await page.reload();
     assert.equal(await page.locator('body').getAttribute('data-theme'),id);
-    console.log('98 public palettes, search and profile persistence passed.');
+    console.log('305 public palettes, search and profile persistence passed.');
   } finally { await b.close(); }
 })().catch(e=>{console.error(e);process.exit(1)});

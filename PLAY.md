@@ -16,7 +16,7 @@ Linux needs Flatpak and a desktop session. There is no unattended installation a
 | PCSX2 | PCSX2 | PCSX2 |
 | PPSSPP | PPSSPP | PPSSPP |
 | Xbox / JoTo Party | Existing browser shortcuts | Existing browser shortcuts |
-| Flashpoint | [Official install](https://flashpointarchive.org/downloads); register the extracted player | [Official install](https://flashpointarchive.org/downloads); register the installed player |
+| Flashpoint | Official Infinity portable archive, verified and linked | Official Infinity portable ZIP, verified and linked |
 
 Linux installs stable Flathub packages for the current user and leaves preexisting
 system-wide packages alone. Windows uses exact IDs in Microsoft's WinGet catalog,
@@ -60,3 +60,7 @@ RetroArch configuration or game library automatically.
 ### Missing package manager
 
 Play Setup checks for Flatpak on Linux and WinGet on Windows. On supported Linux distributions it requests the normal system authentication to install Flatpak; it does not refresh or upgrade the whole system. On Windows it tries to register or install Microsoft’s signed App Installer package without forcing an elevation. If automatic setup can’t finish, install [Flatpak](https://flathub.org/en/setup) or [Microsoft App Installer](https://learn.microsoft.com/en-us/windows/package-manager/winget/) and retry.
+
+### Flashpoint Infinity
+
+Play Setup downloads and verifies the official Infinity archive (not the enormous Ultimate edition), extracts to a new user-owned Games/Flashpoint Infinity folder, and links the existing tile. Linux uses the bundled x86-64 runtime and a supported 7-Zip extractor. The installer never overwrites an existing folder or launch binding. Allow several GB of disk space; Windows portable download is about 1.7 GiB and Linux about 514 MiB. See [Flashpoint downloads](https://flashpointarchive.org/downloads) for current versions and game compatibility.

@@ -1,5 +1,12 @@
 """Install Elysium's supported Play clients from fixed, stable package sources."""
 import importlib.util
+import hashlib
+import platform
+import tempfile
+import zipfile
+import stat
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 import os
 from pathlib import Path
 import shutil
@@ -16,8 +23,7 @@ CLIENTS = {
     "psp": ("PPSSPP", "org.ppsspp.PPSSPP", "PPSSPPTeam.PPSSPP", ("PPSSPPWindows64.exe", "PPSSPPWindows.exe", "PPSSPPWindowsARM64.exe"), ("PPSSPP",)),
 }
 BROWSER = ("Xbox Remote Play and JoTo Party are browser links; no packages needed.",)
-MANUAL = ("Flashpoint Infinity: install from its official page, then bind its local launcher using the instructions.",
-          "Console and PC pairing, account sign-ins, and any required BIOS/game files are separate.")
+MANUAL = ("Console and PC pairing, account sign-ins, and any required BIOS/game files are separate.",)
 
 def run(command, timeout=1800):
     # A finite argv with no inherited stdin or shell evaluation.
@@ -227,6 +233,149 @@ def windows(root, app, report):
         else:
             report(f"{label}: {'installed, executable not auto-detected' if not status else 'WinGet did not complete installation'}; see Windows manual setup.")
 
+# Official Infinity releases, pinned to the publisher's SHA-256 at
+# https://flashpointarchive.org/downloads. Never use Ultimate or third-party mirrors.
+FLASHPOINT_RELEASES = {
+    "windows": ("14.2.0", "https://download.unstable.life/archive/infinity/Flashpoint-Infinity-14_2_0.zip",
+                "10e2f92ddf73f41307a1c0ba11c79533333acbc9a6f830a6a3410361f5adfd66"),
+    "linux": ("14.0.3", "https://download.unstable.life/upload/fp14.0.3_lin_20251201.7z",
+              "f393a98c5c35e229a744c102b0cb53270b1b4f1b3ebd40d604f98323444a4b1f"),
+}
+class FlashpointRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u=urlsplit(newurl)
+        if u.scheme!="https" or u.netloc not in ("download.unstable.life","download.flashpointarchive.org"):
+            raise ValueError("Unexpected Flashpoint download destination.")
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+def flashpoint_download(kind, dest, report):
+    version,url,expected=FLASHPOINT_RELEASES[kind]
+    digest=hashlib.sha256();n=0;last=0;limit=3*1024**3
+    with build_opener(FlashpointRedirect()).open(Request(url,headers={"User-Agent":"Elysium Play Setup"}),timeout=45) as response, dest.open("xb") as f:
+        length=int(response.headers.get("Content-Length","0"))
+        if length>limit:raise ValueError("Flashpoint archive exceeds the size limit.")
+        while True:
+            block=response.read(1024*1024)
+            if not block:break
+            n+=len(block)
+            if n>limit:raise ValueError("Flashpoint archive exceeds the size limit.")
+            f.write(block);digest.update(block)
+            if n-last>=64*1024**2:
+                last=n
+                report(f"Flashpoint: downloaded {n//1048576} MiB" + (f" of {length//1048576} MiB." if length else "."))
+    if length and n!=length or digest.hexdigest()!=expected:
+        raise ValueError("Flashpoint download failed the publisher's checksum.")
+    report(f"Flashpoint Infinity {version}: verified publisher SHA-256.")
+
+def flashpoint_zip_extract(archive, stage):
+    from pathlib import PurePosixPath
+    with zipfile.ZipFile(archive) as z:
+        files=z.infolist()
+        if len(files)>500000 or sum(x.file_size for x in files)>8*1024**3:
+            raise ValueError("Flashpoint archive exceeds extraction limits.")
+        for info in files:
+            p=PurePosixPath(info.filename)
+            if p.is_absolute() or ".." in p.parts or "\\" in info.filename or ":" in info.filename or stat.S_ISLNK(info.external_attr>>16):
+                raise ValueError("Unexpected Flashpoint archive path.")
+        z.extractall(stage)
+
+def flashpoint_extractor():
+    for name in ("7zz","7z","7zr","bsdtar"):
+        found=shutil.which(name)
+        if found:return found
+    # Ask the distribution for a single supported extractor using the same
+    # graphical authentication flow as Flatpak. No partial system upgrades.
+    try: info=Path("/etc/os-release").read_text()
+    except OSError: info=""
+    ids=set()
+    for line in info.splitlines():
+        name,_,val=line.partition("=")
+        if name in ("ID","ID_LIKE"):ids.update(val.strip().strip('"').lower().split())
+    managers=(
+        ({"arch","garuda","manjaro","endeavouros"},"pacman",["-S","--needed","--noconfirm","7zip"]),
+        ({"debian","ubuntu","linuxmint","pop"},"apt-get",["-y","install","p7zip-full"]),
+        ({"fedora","rhel"},"dnf",["-y","install","p7zip","p7zip-plugins"]),
+        ({"suse","opensuse","opensuse-tumbleweed","opensuse-leap"},"zypper",["--non-interactive","install","7zip"]),
+    )
+    for distros,manager,args in managers:
+        m=Path("/usr/bin")/manager
+        if ids.intersection(distros) and Path("/usr/bin/pkexec").is_file() and m.is_file():
+            if run(["/usr/bin/pkexec","--disable-internal-agent",str(m),*args],timeout=600)==0:
+                for name in ("7zz","7z","7zr","bsdtar"):
+                    found=shutil.which(name)
+                    if found:return found
+            break
+    return None
+
+def flashpoint_entry(root, kind):
+    roots=[root]+([p for p in root.iterdir() if p.is_dir() and not p.is_symlink()] if root.is_dir() else [])
+    relative=Path("Launcher/Flashpoint.exe") if kind=="windows" else Path("start-flashpoint.sh")
+    choices=[p for p in roots if (p/relative).is_file() and not (p/relative).is_symlink()]
+    if len(choices)!=1:return None
+    return choices[0],choices[0]/relative
+
+def install_flashpoint(install, report):
+    from elysium_update import Install
+    kind="windows" if os.name=="nt" else "linux"
+    if kind=="linux" and platform.machine().lower() not in ("x86_64","amd64"):
+        report("Flashpoint: the official Linux archive requires x86_64.");return
+    if kind=="windows":
+        spec=importlib.util.spec_from_file_location("windows_clients",install.app/"windows_clients.py")
+        client=importlib.util.module_from_spec(spec);spec.loader.exec_module(client)
+        reg=client.registry()
+        existing=client.value(reg,reg.HKEY_CURRENT_USER,client.CONFIG,"flashpoint")
+        if existing and Path(existing).is_file():
+            report("Flashpoint: existing Windows client kept.");return
+    else:
+        mime=shutil.which("xdg-mime")
+        if not mime:
+            report("Flashpoint: xdg-mime is needed to link its launcher.");return
+        owner=subprocess.check_output([mime,"query","default","x-scheme-handler/elysium-flashpoint"],text=True,timeout=15).strip()
+        if owner and owner!="elysium-flashpoint.desktop":
+            report("Flashpoint: another launcher owns the link; no changes made.");return
+        if owner=="elysium-flashpoint.desktop":
+            # Respect a manually linked existing installation; do not replace it.
+            report("Flashpoint: existing Elysium desktop link kept.");return
+    base=Path.home()/"Games"
+    base.mkdir(exist_ok=True);Install.directory(base)
+    folder=base/"Flashpoint Infinity"
+    if folder.exists() or folder.is_symlink():
+        Install.directory(folder)
+        entry=flashpoint_entry(folder,kind)
+        if not entry:raise ValueError("An existing Flashpoint folder was not recognized; no overwrite.")
+    else:
+        if shutil.disk_usage(base).free<5*1024**3:
+            raise ValueError("At least 5 GiB free is required for the portable Flashpoint install.")
+        tool=None
+        if kind=="linux":
+            report("Flashpoint: checking the 7-Zip extractor. Approve the system prompt if needed.")
+            tool=flashpoint_extractor()
+            if not tool:
+                report("Flashpoint: install 7-Zip with your package manager, then retry.");return
+        with tempfile.TemporaryDirectory(prefix=".elysium-flashpoint-",dir=base) as temp:
+            stage=Path(temp)/"extracted";stage.mkdir()
+            archive=Path(temp)/("infinity.zip" if kind=="windows" else "infinity.7z")
+            report("Flashpoint: downloading the official portable Infinity archive.")
+            flashpoint_download(kind,archive,report)
+            report("Flashpoint: extracting verified archive; this can take several minutes.")
+            if kind=="windows":flashpoint_zip_extract(archive,stage)
+            else:
+                argv=[tool,"-xf",str(archive),"-C",str(stage)] if Path(tool).name=="bsdtar" else [tool,"x","-y","-o"+str(stage),str(archive)]
+                if run(argv,timeout=1200):raise ValueError("Flashpoint extraction failed.")
+            entry=flashpoint_entry(stage,kind)
+            if not entry:raise ValueError("Expected Flashpoint launcher was not found.")
+            os.rename(entry[0],folder)
+        entry=flashpoint_entry(folder,kind)
+    if kind=="windows":
+        client.configure(reg,"flashpoint",str(entry[1]))
+    else:
+        if not os.access(entry[1],os.X_OK):
+            os.chmod(entry[1],entry[1].stat().st_mode|stat.S_IXUSR)
+        spec=importlib.util.spec_from_file_location("flashpoint_setup",install.app/"setup-flashpoint.py")
+        setup=importlib.util.module_from_spec(spec);spec.loader.exec_module(setup)
+        setup.setup(entry[0])
+    report("Flashpoint Infinity: installed and linked. Launch it from the Play tile.")
+
 def setup(install, report):
     for item in BROWSER:
         report(item)
@@ -240,5 +389,10 @@ def setup(install, report):
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         report(f"Setup could not finish: {e}")
     finally:
+        if os.name=="nt" or sys.platform.startswith("linux"):
+            try:
+                install_flashpoint(install,report)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile) as err:
+                report(f"Flashpoint setup stopped: {err}. Use the official installer if needed.")
         for item in MANUAL:
             report(item)
